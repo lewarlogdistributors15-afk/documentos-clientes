@@ -1,3 +1,109 @@
+// Shared catalog additions also apply to the custom-domain copy of the portal.
+(() => {
+  const dryers = [
+  {
+    "sku": "NED4655EW",
+    "brand": "AMANA",
+    "category": "T-07 DRYERS",
+    "capacity": "Dryers Amana Electric 6.5, 2 knobs",
+    "flag": "",
+    "map": null,
+    "convention": 477,
+    "volume": null
+  },
+  {
+    "sku": "WED5010LW",
+    "brand": "WHIRLPOOL",
+    "category": "T-07 DRYERS",
+    "capacity": "7.0 Cu. Ft. Top Load Electric Moisture Sensing Dryer",
+    "flag": "",
+    "map": null,
+    "convention": 652,
+    "volume": null
+  },
+  {
+    "sku": "WGD5010LW",
+    "brand": "WHIRLPOOL",
+    "category": "T-07 DRYERS",
+    "capacity": "7.0 Cu. Ft. Top Load Gas Moisture Sensing Dryer",
+    "flag": "",
+    "map": null,
+    "convention": 669,
+    "volume": null
+  },
+  {
+    "sku": "WGD4105SW",
+    "brand": "WHIRLPOOL",
+    "category": "T-07 DRYERS",
+    "capacity": "7.0 cu. ft. Gas Dryer with Adaptive Dry - Vented Top Load Matching",
+    "flag": "",
+    "map": null,
+    "convention": 577,
+    "volume": null
+  },
+  {
+    "sku": "WED4950HW",
+    "brand": "WHIRLPOOL",
+    "category": "T-07 DRYERS",
+    "capacity": "Dryers Whirlpool Electric 7.0, 3 knobs, 3 temp",
+    "flag": "",
+    "map": null,
+    "convention": 586,
+    "volume": null,
+    "image": "https://images.webfronts.com/cache/mexochppnkoj.jpg"
+  },
+  {
+    "sku": "MED4005SW",
+    "brand": "MAYTAG",
+    "category": "T-07 DRYERS",
+    "capacity": "Top Load Electric Wrinkle Prevent Dryer - 7.0 cu. ft.",
+    "flag": "",
+    "map": null,
+    "convention": 501,
+    "volume": null
+  },
+  {
+    "sku": "MGD6500MBK",
+    "brand": "MAYTAG",
+    "category": "T-07 DRYERS",
+    "capacity": "Pet Pro Top Load Gas Dryer - 7.0 cu. ft.",
+    "flag": "",
+    "map": null,
+    "convention": 719,
+    "volume": null
+  },
+  {
+    "sku": "WED6720RR",
+    "brand": "WHIRLPOOL",
+    "category": "T-07 DRYERS",
+    "capacity": "7.4 cu. ft. Smart Front Load ENERGY STAR® Electric Dryer with Steam Capabilities",
+    "flag": "",
+    "map": null,
+    "convention": 1079,
+    "volume": null,
+    "image": "https://cdn.shopify.com/s/files/1/0740/2287/9488/files/WED6720RR_p132205.jpg?v=1766552409"
+  },
+  {
+    "sku": "MED6500MW",
+    "brand": "MAYTAG",
+    "category": "T-07 DRYERS",
+    "capacity": "7.0 cu. ft. Vented Pet Pro Electric Dryer in White",
+    "flag": "",
+    "map": null,
+    "convention": 652,
+    "volume": null
+  }
+];
+  for (const row of dryers) {
+    const product = {...row, division:'large', sourceCatalog:'Lewar · Secadoras'};
+    for (const collection of [PRODUCTS, LARGE_PRODUCTS, ALL_PRODUCTS]) {
+      const existing = collection.find(item => item.sku === product.sku);
+      if (existing) Object.assign(existing, product);
+      else collection.push({...product});
+    }
+  }
+})();
+
 (() => {
   const byId=id=>document.getElementById(id);
   const productForm=byId('masterProductForm'), customerForm=byId('masterCustomerForm');
