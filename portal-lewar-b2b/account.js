@@ -26,9 +26,9 @@
     const id='fp-'+[navigator.userAgent||'ua',navigator.platform||'platform',navigator.language||'lang',String(s.width||0)+'x'+String(s.height||0),String(navigator.hardwareConcurrency||0),String(navigator.deviceMemory||0),Intl.DateTimeFormat().resolvedOptions().timeZone||'tz'].join('|').replace(/[^a-zA-Z0-9|._:-]/g,'').slice(0,500);
     try{localStorage.setItem(DEVICE,id)}catch{} return id;
   }
-  let token=get(SESSION)||'', data=null, pending=false, customerId=null, generation=0;
+  let token=get(SESSION)||'', data=null, pending=false, customerId=null, generation=0, actorType=null;
   function saveToken(value) {token=value;try{sessionStorage.setItem(SESSION,value);localStorage.removeItem(SESSION)}catch{}}
-  function clearToken() {hasLoadedStock=false;window.setPortalStock?.(null);token='';data=null;customerId=null;generation++;try{sessionStorage.removeItem(SESSION);localStorage.removeItem(SESSION)}catch{}document.cookie=encodeURIComponent(SESSION)+'=; Path=/; Max-Age=0; SameSite=Lax; Secure';}
+  function clearToken() {actorType=null;hasLoadedStock=false;window.setPortalStock?.(null);token='';data=null;customerId=null;generation++;try{sessionStorage.removeItem(SESSION);localStorage.removeItem(SESSION)}catch{}document.cookie=encodeURIComponent(SESSION)+'=; Path=/; Max-Age=0; SameSite=Lax; Secure';}
   function status(text,error=false) {el('accountStatus').textContent=text;el('accountStatus').classList.toggle('accountError',error);}
   function clearFigures() {for(const id of ['accountBalance','accountOverdue','accountPayments','accountAging'])el(id).textContent='—';el('accountInvoices').innerHTML='';el('accountPaymentRows').innerHTML='';el('accountCustomer').textContent='';el('accountTables').hidden=true;el('accountStats').hidden=true;el('accountPrint').disabled=true;}
   async function rpc(name,body) {
@@ -42,8 +42,8 @@
     clearToken();clearFigures();pending=true;el('portalPinStatus').textContent='Verificando acceso…';status('Verificando acceso…');
     try {
       const value=await rpc('portal_access_login',{p_pin:pin,p_device_id:device(),p_device_info:{browser:navigator.userAgent,platform:navigator.platform,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone}});
-      saveToken(value.sessionToken);input.value='';generation++;customerId=null;
-      window.enterAccountPortal(value.actor?.name || 'Mi cuenta');refreshStock();
+      saveToken(value.sessionToken);actorType=value.actor?.type||'client';input.value='';generation++;customerId=null;
+      window.enterAccountPortal(value.actor?.name || 'Mi cuenta');await window.LewarMaintenance?.apply();refreshStock();
       el('portalPinStatus').textContent='';
     } catch(e) {el('portalPinStatus').textContent=e.message;status(e.message,true)}
     finally {pending=false}
@@ -131,7 +131,7 @@
     el('accountPaymentRows').innerHTML=paymentRows.length?table(paymentRows,['Fecha','Método','Referencia / cheque','Monto','Estado','Facturas']):'<p>No hay pagos registrados en el historial disponible.</p>';
     el('accountHistoryNote').textContent='Los pagos recibidos, posdatados o pendientes no equivalen a fondos confirmados. El balance refleja la conciliación registrada en Control de cobros.'+(data.historyAvailableFrom?' Historial disponible desde '+day(data.historyAvailableFrom)+'.':'');
   }
-  async function logout() {const old=token;clearToken();clearFigures();el('accountGate').hidden=false;el('accountLogout').hidden=true;el('accountCustomerSelect').hidden=true;status('Usa tu PIN autorizado para consultar tu estado de cuenta.');await refresh();if(old)try{await rpc('portal_access_logout',{p_session_token:old,p_device_id:device()})}catch{}}
+  async function logout() {const old=token;clearToken();clearFigures();el('accountGate').hidden=false;el('accountLogout').hidden=true;el('accountCustomerSelect').hidden=true;status('Usa tu PIN autorizado para consultar tu estado de cuenta.');await refresh();if(old)try{await rpc('portal_access_logout',{p_session_token:old,p_device_id:device()})}catch{}await window.LewarMaintenance?.apply();}
   const visible=()=>!document.hidden&&!el('view-account').classList.contains('hidden');
   async function master(action,fields={}) {
     if(!token)throw Error('Entra con tu PIN autorizado.');
@@ -160,4 +160,67 @@
   window.addEventListener('focus',refreshVisible);document.addEventListener('visibilitychange',refreshVisible);setInterval(refreshVisible,60000);
   if(token){window.enterAccountPortal('Mi cuenta');refresh();refreshStock();}
   window.addEventListener('pagehide',()=>{data=null;clearFigures();window.setPortalStock?.(null)});window.addEventListener('pageshow',refreshVisible);
+
+  let maintenanceState=null,maintenancePanel=null,maintenanceLocked=false,maintenanceStaffForm=false,maintenanceChecking=false,maintenanceTimer=null;
+  const maintenanceActive=()=>maintenanceState?.enabled===true&&Date.parse(maintenanceState.starts_at)<=Date.now();
+  function maintenancePanelElement(){
+    if(maintenancePanel)return maintenancePanel;
+    const node=document.createElement('section');node.id='portalMaintenanceScreen';node.setAttribute('role','main');
+    node.style.cssText='position:fixed;inset:0;z-index:10000;overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px;background:#092b49;font-family:Arial,Helvetica,sans-serif';
+    node.innerHTML='<div style="max-width:600px;background:white;padding:48px 32px;border-radius:16px;border-top:6px solid #d5b65c;text-align:center;color:#17344d"><h1 style="font-size:32px;line-height:1.2;margin:0 0 20px">Portal bajo mantenimiento</h1><p id="portalMaintenanceMessage" style="font-size:17px;line-height:1.7"></p><button id="portalMaintenanceStaff" type="button" style="margin-top:24px;padding:12px 18px;border:1px solid #d0d8e0;border-radius:8px;background:white;color:#16466d;font-size:16px;cursor:pointer">Acceso de personal</button></div>';
+    document.body.appendChild(node);maintenancePanel=node;
+    el('portalMaintenanceStaff').addEventListener('click',()=>{
+      maintenanceStaffForm=true;node.style.display='none';el('loginScreen').classList.remove('hidden');
+      el('portalPinStatus').textContent=maintenanceState.message+' Acceso reservado al personal autorizado.';
+      el('portalPin').focus();
+    });
+    return node;
+  }
+  async function applyMaintenance(){
+    if(!maintenanceActive()){
+      if(maintenancePanel)maintenancePanel.style.display='none';
+      if(maintenanceLocked&&actorType!=='staff')el('loginScreen').classList.remove('hidden');
+      maintenanceLocked=false;maintenanceStaffForm=false;return;
+    }
+    if(token&&actorType===null){
+      if(maintenanceChecking)return;maintenanceChecking=true;const checkedToken=token;
+      try{
+        const response=await fetch(URL+'/rest/v1/rpc/portal_access_bootstrap',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+KEY,'Content-Type':'application/json'},
+          body:JSON.stringify({p_session_token:checkedToken,p_device_id:device(),p_customer_id:null}),cache:'no-store',signal:AbortSignal.timeout(10000)});
+        const result=await response.json();
+        if(checkedToken!==token)return;
+        actorType=response.ok&&result.ok&&result.actor?.type==='staff'?'staff':'client';
+      }catch{if(checkedToken!==token)return;actorType='client';}
+      finally{maintenanceChecking=false;}
+    }
+    if(!maintenanceActive())return;
+    if(actorType==='staff'){
+      if(maintenancePanel)maintenancePanel.style.display='none';
+      maintenanceLocked=false;return;
+    }
+    if(token||!maintenanceLocked){clearToken();clearFigures();}
+    maintenanceLocked=true;
+    el('app').classList.add('hidden');el('loginScreen').classList.toggle('hidden',!maintenanceStaffForm);
+    const panel=maintenancePanelElement();
+    el('portalMaintenanceMessage').textContent=maintenanceState.message.replace(/^Portal bajo mantenimiento\.\s*/,'');
+    panel.style.display=maintenanceStaffForm?'none':'flex';
+  }
+  async function refreshMaintenance(){
+    try{
+      const response=await fetch(URL+'/rest/v1/portal_maintenance?id=eq.true&select=enabled,starts_at,message',{
+        headers:{apikey:KEY,Authorization:'Bearer '+KEY},cache:'no-store',signal:AbortSignal.timeout(10000)});
+      const rows=await response.json(),row=Array.isArray(rows)?rows[0]:null;
+      if(response.ok&&row&&typeof row.enabled==='boolean'&&Number.isFinite(Date.parse(row.starts_at))&&typeof row.message==='string')maintenanceState=row;
+    }catch{}
+    if(maintenanceTimer!==null)clearTimeout(maintenanceTimer);
+    maintenanceTimer=null;
+    if(maintenanceState?.enabled&&Date.parse(maintenanceState.starts_at)>Date.now())
+      maintenanceTimer=setTimeout(applyMaintenance,Math.min(Date.parse(maintenanceState.starts_at)-Date.now()+5,2147483647));
+    await applyMaintenance();
+  }
+  window.LewarMaintenance={refresh:refreshMaintenance,apply:applyMaintenance,active:maintenanceActive};
+  refreshMaintenance();setInterval(refreshMaintenance,30000);
+  window.addEventListener('focus',refreshMaintenance);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshMaintenance();});
+
 })();
