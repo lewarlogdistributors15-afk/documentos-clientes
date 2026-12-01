@@ -1,0 +1,20 @@
+/* Identidad visible de la sesión, en el fondo y debajo de equipos y texto. */
+body[data-lewar-watermarked="true"] #app :is(.productCard,.detail,#view-cart>.panel,#view-orders>.panel,#view-inventory .inventoryTableWrap,#view-account .accountPanel,#view-account #accountStats .stat){
+  background-image:var(--lewar-watermark-image);
+  background-repeat:repeat;
+  background-position:0 0;
+  background-size:330px 230px;
+  print-color-adjust:exact;
+  -webkit-print-color-adjust:exact;
+}
+body[data-lewar-watermarked="true"] #app .productCard{background-size:100% auto}
+body[data-lewar-watermarked="true"] #app .productImage{background-color:transparent!important}
+body[data-lewar-watermarked="true"] #app .volumePrices{background-color:rgba(242,246,251,.58)}
+.lewar-print-watermark{display:none;pointer-events:none;user-select:none}
+@media print{
+  body[data-lewar-watermarked="true"] .lewar-print-watermark{display:grid;position:fixed;inset:45px 15px;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(5,1fr);align-items:center;z-index:9999;opacity:.3;color:#8795a8;font:700 12px/1.5 Arial,sans-serif;overflow:hidden;pointer-events:none}
+  .lewar-print-watermark span{display:block;transform:rotate(-13deg);padding:10px;overflow-wrap:anywhere}
+  body[data-lewar-watermarked="true"] .lewar-print-account{display:none}
+  body.printingAccount[data-lewar-watermarked="true"] .lewar-print-general{display:none}
+  body.printingAccount[data-lewar-watermarked="true"] #view-account .lewar-print-account{display:grid;visibility:visible}
+}

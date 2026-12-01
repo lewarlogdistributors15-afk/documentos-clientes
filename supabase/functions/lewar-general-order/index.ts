@@ -1,5 +1,5 @@
 
-import { PDFDocument, StandardFonts, rgb } from "npm:pdf-lib@1.17.1";
+import { PDFDocument, StandardFonts, rgb, degrees } from "npm:pdf-lib@1.17.1";
 const URL=Deno.env.get("SUPABASE_URL")||"";
 const SERVICE=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
 const MAIL_KEY=Deno.env.get("SMTP2GO_API_KEY")||"";
@@ -141,6 +141,9 @@ async function createPdf(order,demo=false){
  function txt(t,x,yy,size=9,weight=false,color=ink){page.drawText(clean(t).slice(0,180),{x,y:yy,size,font:weight?bold:font,color});}
  function section(){
   page=doc.addPage([612,792]);pages.push(page);
+  const watermark='EXCLUSIVO PARA '+clean(order.customer_name).toUpperCase();
+  const markSize=Math.min(15,480/bold.widthOfTextAtSize(watermark,1));
+  for(const markY of [110,280,450,620])page.drawText(watermark,{x:50,y:markY,size:markSize,font:bold,color:rgb(.60,.65,.72),opacity:.38,rotate:degrees(12)});
   y=748;
   txt("Lewar LogDistributors Inc.",38,y,12,true);
   txt("Carr. 111 Km. 13.3 Hato Arriba",38,y-14,8);
@@ -443,4 +446,5 @@ Deno.serve(async req=>{
   return err("No se pudo completar la operacion. Vuelve a intentarlo con la misma solicitud.",503,origin);
  }
 });
+
 

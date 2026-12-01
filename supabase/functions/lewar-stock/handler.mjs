@@ -6,6 +6,12 @@ const MAX_ITEMS = 10000;
 const isoDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 const validSku = value => typeof value === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}._ /+()"'-]{0,79}$/u.test(value);
 const hash = async value => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), byte => byte.toString(16).padStart(2, '0')).join('');
+export function watermarkForActor(actor,customerDisplayName=null){
+  if(!actor||actor.type!=='client'&&!(actor.type==='staff'&&actor.role==='seller'))return null;
+  const rawName=actor.type==='client'?(customerDisplayName||actor.name):actor.name;
+  const name=typeof rawName==='string'?rawName.normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,180).toLocaleUpperCase('es-PR'):'';
+  return name?(actor.type==='client'?'EXCLUSIVO PARA ':'VENDEDOR ')+name:null;
+}
 function sameHash(left, right) {
   if (typeof right !== 'string' || left.length !== right.length) return false;
   let diff = 0;
@@ -96,7 +102,11 @@ export function makeStockHandler({url, serviceKey, request = fetch}) {
       if (!response.ok) throw Error('stock');
       const [row] = await response.json();
       const data=snapshot(row,key!==null);
-      if(actor)Object.assign(data,await portalCustomization(rpc,actor).catch(()=>({})));
+      if(actor){
+        Object.assign(data,await portalCustomization(rpc,actor).catch(()=>({})));
+        const watermarkLabel=watermarkForActor(actor,data.customerDisplayName);
+        if(watermarkLabel)data.watermarkLabel=watermarkLabel;
+      }
       // El inventario numérico es exclusivamente interno. A cuentas cliente
       // solo se envía el estado calculado; nunca cantidades ni ajustes de stock.
       if(actor && !['owner','admin'].includes(data.managementRole)){
@@ -119,4 +129,5 @@ export function makeStockHandler({url, serviceKey, request = fetch}) {
     }
   };
 }
+
 

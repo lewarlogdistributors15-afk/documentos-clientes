@@ -269,7 +269,8 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}.hidden{display:
 .heroFullArtwork>img{display:block;width:100%;height:100%;object-fit:contain;mask:none;border:0}
 .heroFullArtwork[hidden]{display:none}
 @media(max-width:520px){.lewarHero{height:auto;aspect-ratio:3 / 1}.heroCopy{padding:6px 8px 24px;display:flex;gap:6px}.heroCopy .heroLogo{width:30px;margin:0}.heroCopy h2{font-size:12px}.heroCopy p{font-size:8px}.heroShowcase{padding:5px 4px 24px}.heroShowcase>strong{font-size:9px}.heroShowcase .heroBD{font-size:10px}.lewarHeroControls{bottom:2px;padding:1px 5px;gap:5px}.lewarHeroControls button{min-height:20px;min-width:20px;font-size:11px}.lewarHeroControls .heroDot{min-width:8px;min-height:8px;width:8px;height:8px}}
-</style></head>
+</style><link rel="stylesheet" href="./watermark.css?v=20261201-1">
+</head>
 <body>
 
 <section id="loginScreen" class="loginScreen">
@@ -791,6 +792,7 @@ function stockTitle(sku){
   return availableOverride(sku)!==undefined?'Disponibilidad actualizada en el Portal General':stockCutoff?'Existencias registradas al '+stockCutoff:'Pendiente de confirmación de Lewar';
 }
 window.setPortalStock=function(snapshot){
+  window.LewarWatermark?.setIdentity(snapshot?.watermarkLabel||'');
   stockCutoff=snapshot?.asOf||null;
   stockOnHand=snapshot?.schema===2;
   customerStockMode=snapshot?.schema===3;
@@ -1365,6 +1367,7 @@ setInterval(()=>{
   }
 },60000);
 </script>
+<script src="./watermark.js?v=20261201-1"></script>
 <script src="./account.js?v=20261111-stock-privacy"></script>
 <script src="./master.js?v=20261111-karla-live-bridge"></script>
 <script>
@@ -1385,6 +1388,7 @@ refresh();state();setInterval(()=>{refresh();if(!paused&&!hover&&!focus&&!docume
 </script>
 </body>
 </html>
+
 
 
 
