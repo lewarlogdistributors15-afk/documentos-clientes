@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
+<base href="https://lewarlogdistributors15-afk.github.io/documentos-clientes/portal-lewar-b2b/">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lewar LogDistributors · Portal de Clientes</title>
@@ -133,6 +134,8 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}.hidden{display:
 .detailMainImage .realProductPhoto{max-width:88%;max-height:390px}
 .thumb .realProductPhoto{max-width:92%;max-height:54px}
 .catalogSourceBadge{font-size:9px;color:#526275;background:#f1f5f9;border-radius:4px;padding:3px 6px;width:max-content;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.volumePrices{margin:8px 0 10px;padding:8px;background:#f2f6fb;border:1px solid #dbe4ef;border-radius:5px;font-size:12px;line-height:1.65}
+.volumePrices>div{display:flex;justify-content:space-between;gap:10px}.volumePrices b{white-space:nowrap}.priceQtyLabel{font-size:12px;color:#536273;margin-top:-3px}
 .noPrice{font-size:14px;color:#344054;font-weight:800;min-height:23px;display:flex;align-items:center}
 .addBtn.infoOnly{background:#e7f1fd;color:#0b65c3}
 @media(max-width:820px){.divisionTabs{grid-template-columns:1fr}.divisionTab{min-height:auto}}
@@ -224,9 +227,49 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}.hidden{display:
 .inventoryProductStock{margin:8px 0;padding:8px 10px;border:1px solid #d6e3f1;background:#f1f7fc;border-radius:7px;font-size:12px;font-weight:700;color:#174d76}
 .inventoryProductStock.pending{color:#695b42;background:#faf7ed;border-color:#eadfbc}
 #inventoryRefresh{min-height:40px}
+
 </style>
 <link rel="stylesheet" href="./account.css?v=20261102-1">
-</head>
+<style>
+.lewarHero{position:relative;height:264px;margin:0 0 17px;border-radius:8px;overflow:hidden;background:#092d50}
+.lewarHeroSlide{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#092d50}
+.lewarHeroSlide[hidden]{display:none}
+.lewarHeroSlide>svg,.lewarHeroSlide>img{width:100%;height:100%;object-fit:contain;display:block}
+.lewarHeroControls{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:7px;padding:4px 8px;border-radius:24px;background:rgba(0,0,0,.72)}
+.lewarHeroControls button{color:white;background:transparent;border:0;cursor:pointer;min-width:28px;min-height:28px;padding:4px;border-radius:50%}
+.lewarHeroControls button:focus-visible{outline:2px solid #ffd36b;outline-offset:2px}
+.lewarHeroControls .heroDot{min-width:12px;min-height:12px;width:12px;height:12px;padding:0;border:1px solid white}
+.lewarHeroControls .heroDot[aria-current=true]{background:#ffd36b;border-color:#ffd36b}
+@media(max-width:820px){.lewarHero{height:210px}}
+@media(max-width:520px){.lewarHero{height:160px}.lewarHeroControls{bottom:3px}}
+</style>
+<style>
+/* Responsive full-frame compositions: logo, copy and products scale independently. */
+.lewarHeroSlide{display:grid;grid-template-columns:49% 51%;align-items:stretch;justify-content:normal;background:#062b50}
+.lewarHeroSlide[hidden]{display:none}
+.heroCopy{display:flex;align-items:center;gap:20px;padding:22px 24px 38px;min-width:0;background:linear-gradient(120deg,#062b50,#00335b);color:#fff}
+.heroCopy .heroLogo{width:clamp(64px,8vw,126px);height:auto;object-fit:contain;flex:none}
+.heroCopy h2{font-size:clamp(20px,2.3vw,36px);line-height:1.12;margin:0 0 12px;font-weight:850;letter-spacing:-.5px;color:white}
+.heroCopy h2 em{color:#00b8ed;font-style:normal}
+.heroCopy p{font-size:clamp(11px,1.15vw,17px);line-height:1.35;margin:0;color:#fff}
+.heroSmall h2 em{color:#ff8200;display:block}
+.heroShowcase{min-width:0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:14px 12px 36px;background:#fff;overflow:hidden}
+.heroShowcase>strong{font-size:clamp(15px,1.7vw,26px);line-height:1.1;color:#062b50;text-align:center;flex:none}
+.heroShowcase>svg{display:block;width:100%;height:100%;min-height:0;flex:1;overflow:hidden}
+.heroShowcase .heroBD{color:#111;border:2px solid #111;border-radius:7px;padding:3px 10px;letter-spacing:-.5px}
+.lewarHeroControls{bottom:7px}
+@media(max-width:1100px){.heroCopy{gap:12px;padding-left:16px;padding-right:14px}.heroCopy .heroLogo{width:70px}.heroCopy h2{font-size:24px}.heroCopy p{font-size:12px}}
+@media(max-width:820px){.heroCopy{gap:10px;padding:14px 12px 35px}.heroCopy .heroLogo{width:58px}.heroCopy h2{font-size:20px;margin-bottom:8px}.heroCopy p{font-size:11px}.heroShowcase{padding:12px 7px 36px}.heroShowcase>strong{font-size:15px}}
+@media(max-width:520px){.lewarHero{height:210px}.heroCopy{display:block;padding:10px 10px 34px}.heroCopy .heroLogo{width:42px;max-height:46px;margin-bottom:5px}.heroCopy h2{font-size:16px;line-height:1.1;margin-bottom:5px}.heroCopy p{font-size:10px}.heroShowcase>strong{font-size:12px}.heroShowcase{padding:15px 5px 36px}.heroShowcase .heroBD{font-size:13px;padding:3px 4px}}
+</style>
+<style>
+/* Preserve the entire 2172 x 724 artwork: no crop, mask or distortion. */
+.lewarHero{height:auto;aspect-ratio:3 / 1;min-height:0}
+.heroFullArtwork{display:block;background:#202020}
+.heroFullArtwork>img{display:block;width:100%;height:100%;object-fit:contain;mask:none;border:0}
+.heroFullArtwork[hidden]{display:none}
+@media(max-width:520px){.lewarHero{height:auto;aspect-ratio:3 / 1}.heroCopy{padding:6px 8px 24px;display:flex;gap:6px}.heroCopy .heroLogo{width:30px;margin:0}.heroCopy h2{font-size:12px}.heroCopy p{font-size:8px}.heroShowcase{padding:5px 4px 24px}.heroShowcase>strong{font-size:9px}.heroShowcase .heroBD{font-size:10px}.lewarHeroControls{bottom:2px;padding:1px 5px;gap:5px}.lewarHeroControls button{min-height:20px;min-width:20px;font-size:11px}.lewarHeroControls .heroDot{min-width:8px;min-height:8px;width:8px;height:8px}}
+</style></head>
 <body>
 
 <section id="loginScreen" class="loginScreen">
@@ -293,13 +336,15 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}.hidden{display:
           <div class="stat"><div class="statIcon">●</div><div><span>Vendedor asignado</span><strong id="seller"></strong></div></div>
         </div>
 
-        <div class="banner">
-          <div class="bannerCopy"><h2>Tecnología que <em>impulsa tu negocio.</em></h2><p>Las mejores marcas en línea blanca, con precios especiales para tu empresa.</p></div>
-          <div class="bannerShowcase">
-            <div class="bannerBrands">MARCAS LÍDERES PARA GRANDES NEGOCIOS<div class="bannerBrandNames"><b>Whirlpool</b><b>Maytag</b><b>Amana</b></div></div>
-            <div id="bannerArt" class="bannerArt"></div>
-          </div>
-        </div>
+        <section class="lewarHero" id="lewarHero" aria-label="Novedades Lewar" aria-roledescription="carrusel">
+<div class="lewarHeroSlide heroBrands" data-hero="brands" role="group" aria-label="Tecnología que impulsa tu negocio. Whirlpool, Maytag y Amana.">
+<div class="heroCopy"><img class="heroLogo" src="https://lewarlogdistributors15-afk.github.io/documentos-clientes/expo-muebles/lewar-logo.png" alt="Lewar LogDistributors"><div><h2>Tecnología que <em>impulsa tu negocio.</em></h2><p>Las mejores marcas en línea blanca para tu empresa.</p></div></div>
+<div class="heroShowcase"><strong>Whirlpool · Maytag · Amana</strong><svg viewBox="1040 103 1120 240" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><svg x="1040" y="103" width="1120" height="240" viewBox="1040 103 1120 240" overflow="hidden"><image href="https://www.lewardistributors.com/pair.png" width="2172" height="724"/></svg></svg></div></div>
+<div class="lewarHeroSlide heroSmall" data-hero="small" hidden role="group" aria-label="Pequeños enseres. Grandes oportunidades. BLACK+DECKER.">
+<div class="heroCopy"><img class="heroLogo" src="https://lewarlogdistributors15-afk.github.io/documentos-clientes/expo-muebles/lewar-logo.png" alt="Lewar LogDistributors"><div><h2>Pequeños enseres.<em>Grandes oportunidades.</em></h2><p>Explora nuestra selección <b>BLACK+DECKER</b></p></div></div>
+<div class="heroShowcase"><strong class="heroBD">BLACK+DECKER</strong><svg viewBox="1040 444 1120 246" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><svg x="1040" y="444" width="1120" height="246" viewBox="1040 444 1120 246" overflow="hidden"><image href="https://www.lewardistributors.com/pair.png" width="2172" height="724"/></svg></svg></div></div>
+<div class="lewarHeroControls"><button type="button" data-step="-1" aria-label="Banner anterior">❮</button><span id="heroDots" style="display:flex;gap:8px"></span><button type="button" data-step="1" aria-label="Banner siguiente">❯</button><button type="button" id="heroPause" aria-label="Pausar slideshow">Ⅱ</button></div>
+</section><div id="bannerArt" hidden></div>
         <div class="brandsBlock">
           <div class="brandsTitle"><h2>Nuestras marcas</h2><span>Portafolio Lewar LogDistributors</span></div>
           <div class="brandGrid">
@@ -454,7 +499,7 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}.hidden{display:
 </section>
 <section id="masterPublishPanel" class="masterCard hidden" aria-labelledby="masterPublishTitle" style="grid-column:1/-1">
             <h2 id="masterPublishTitle">Tabla maestra de Karla · Google Sheets</h2>
-            <p class="lead">Karla puede editar las 20 pestañas en Google Sheets. <strong>Solo la hoja «Precios PORTAL DE LEWAR», columnas D (modelo), K (precio 1–2) y L (precio desde 3), alimenta los borradores de promociones vigentes.</strong> Los cambios en hojas históricas como «Precios Especiales Nov 2026» no se publican como promociones activas.</p>
+            <p class="lead">Karla puede editar las 20 pestañas en Google Sheets. <strong>Solo la hoja «Precios Especiales Clientes Lew», columnas D (modelo), K (precio 1–2) y L (precio desde 3), alimenta los borradores de promociones vigentes.</strong> Los cambios en hojas históricas como «Precios Especiales Nov 2026» no se publican como promociones activas.</p>
             <p><a href="https://docs.google.com/spreadsheets/d/1D5lJbfPKWmUgfYGiI0T-jYXZT5UHzRVCdeSoio9_-7g/edit#gid=791736842" target="_blank" rel="noopener" style="font-weight:700">Abrir directamente la hoja de promociones vigentes de Karla</a></p>
             <h3 style="font-size:16px;margin:4px 0 0">Revisión de Google Sheets y borradores</h3>
             <p class="lead">Al presionar <strong>«Verificar Google Sheets ahora»</strong>, el servidor consultará los precios vigentes de la hoja privada, los comparará con el portal y preparará los borradores en esta pantalla. Necesita conectar Google Apps Script una sola vez para autorizar esa lectura. La revisión horaria continúa como respaldo y nunca publica sin aprobación.</p>
@@ -572,12 +617,88 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}.hidden{display:
 <script src="./catalog-coriat-3.js?v=20261005-coriat6"></script>
 <script src="./catalog-coriat-4.js?v=20261005-coriat6"></script>
 <script>
-const PRODUCTS=[{"flag":"","brand":"AMANA","category":"T-01 WASHERS","sku":"NTW4519JW","capacity":"3.5 CF TOP LOAD","map":489,"convention":370,"volume":365},{"flag":"","brand":"AMANA","category":"T-07 DRYERS","sku":"NED4655EW","capacity":"6.5 CF ELECTRIC DRYER","map":459,"convention":370,"volume":365},{"flag":"","brand":"AMANA","category":"T-07 DRYERS","sku":"NGD4655EW","capacity":"6.5 CF GAS DRYER","map":469,"convention":375,"volume":365},{"flag":"","brand":"WHIRLPOOL","category":"T-01 WASHERS","sku":"WTW4955HW","capacity":"3.8 CF TOP LOAD","map":null,"convention":389,"volume":379},{"flag":"Solo inv disp en Lewar","brand":"WHIRLPOOL","category":"DRYERS","sku":"WGD4815EW","capacity":"DRYERS","map":null,"convention":385,"volume":null},{"flag":"","brand":"WHIRLPOOL","category":"T-01 WASHERS","sku":"WTW4105SW","capacity":"4.0 CF TOP LOAD","map":519,"convention":399,"volume":389},{"flag":"","brand":"WHIRLPOOL","category":"T-01 WASHERS","sku":"WTW4107SW","capacity":"4.2 - 4.3 CF TOP LOAD","map":569,"convention":445,"volume":435},{"flag":"","brand":"WHIRLPOOL","category":"T-07 DRYERS","sku":"WED4105SW","capacity":"7.0 CF ELECTRIC / ADAPTIVE DRY","map":549,"convention":429,"volume":419},{"flag":"","brand":"WHIRLPOOL","category":"T-07 DRYERS","sku":"WGD4105SW","capacity":"7.0 CF GAS / ADAPTIVE DRY","map":549,"convention":429,"volume":419},{"flag":"","brand":"MAYTAG","category":"T-01 WASHERS","sku":"MVW4005SW","capacity":"3.8 CF TOP LOAD","map":569,"convention":445,"volume":435},{"flag":"","brand":"MAYTAG","category":"T-07 DRYERS","sku":"MED4005SW","capacity":"7.0 CF ELEC. WRINKLE PREVENT","map":549,"convention":420,"volume":410},{"flag":"","brand":"WHIRLPOOL","category":"T-07 DRYERS","sku":"MGD4005SW","capacity":"7.0 CF GAS WRINKLE PREVENT","map":549,"convention":420,"volume":410},{"flag":"Liquidación","brand":"WHIRLPOOL","category":"DRYERS","sku":"WED5010LW","capacity":"7.0 CF ELECT. MOISTURE SENSING DRY","map":599,"convention":499,"volume":null},{"flag":"Liquidación","brand":"WHIRLPOOL","category":"DRYERS","sku":"WGD5010LW","capacity":"7.0 CF GAS MOISTURE SENSING DRY","map":599,"convention":499,"volume":null},{"flag":"","brand":"MAYTAG","category":"T-01 WASHERS","sku":"MVWP586GW","capacity":"3.5 CF TOP L. 5 YEAR WA.","map":899,"convention":699,"volume":689},{"flag":"","brand":"MAYTAG","category":"T-07 DRYERS","sku":"MEDP586KW","capacity":"7.4 CF ELEC. COMMERCIAL GRADE RESIDENCIAL","map":809,"convention":645,"volume":635},{"flag":"","brand":"MAYTAG","category":"T-07 DRYERS","sku":"MGDP586KW","capacity":"7.4 CF GAS COMMERCIAL GRADE RESIDENCIAL","map":809,"convention":645,"volume":635},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWW1002B","capacity":"20\" 4 BURNERS","map":269,"convention":188,"volume":182},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWW1002Q","capacity":"20\" 4 BURNERS","map":269,"convention":188,"volume":182},{"flag":"","brand":"AMANA","category":"T-02 RANGES","sku":"LAGR2110B","capacity":"30\" 6 BURNERS PORCELAIN COOKTOP","map":379,"convention":290,"volume":280},{"flag":"","brand":"AMANA","category":"T-02 RANGES","sku":"LAGR4130G","capacity":"30\" 6 BURNERS 5.1 CF OVEN","map":419,"convention":320,"volume":315},{"flag":"Exceso","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWFR3100Q","capacity":"30\" 6 BURNERS 5.1 CF OVEN","map":489,"convention":365,"volume":360},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWFR3100B","capacity":"30\" 6 BURNERS 5.1 CF OVEN","map":509,"convention":385,"volume":375},{"flag":"Liquidación","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWFR7000S","capacity":"30\" 6 BURNERS 5.1 CF OVEN WITH CAPELO GLASS TOP","map":529,"convention":null,"volume":null},{"flag":"","brand":"AMANA","category":"T-02 RANGES","sku":"AGR6303MMS","capacity":"","map":null,"convention":535,"volume":525},{"flag":"","brand":"AMANA","category":"T-02 RANGES","sku":"AEP222VAW","capacity":"20\" 2.6 CF ELECTRIC 4 BURNER","map":559,"convention":437,"volume":427},{"flag":"","brand":"AMANA","category":"T-02 RANGES","sku":"AER6303MMS","capacity":"30\" 4.8 CF ELECT. Temp Assure™ Cooking System","map":719,"convention":580,"volume":570},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"WFES3030RW","capacity":"30\" 5.3 CF ELECT ENERGY STAR","map":719,"convention":565,"volume":555},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"WFES3030RB","capacity":"30\" 5.3 CF ELECT ENERGY STAR","map":709,"convention":565,"volume":555},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"WFES3030RS","capacity":"30\" 5.3 CF ELECT ENERGY STAR","map":739,"convention":595,"volume":585},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWFRE1330D","capacity":"30\" SLIDE-IN Tecnologia Ever Clean","map":729,"convention":580,"volume":570},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWFRE2450D","capacity":"30\" SLIDE-IN Tecnologia Ever Clean","map":null,"convention":615,"volume":599},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WT02409D","capacity":"9 CF XPERT INVERTER","map":399,"convention":320,"volume":310},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WT1130M","capacity":"11.3 CF XPERT ENERGY","map":599,"convention":470,"volume":460},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WT1133M","capacity":"11.3 CF XPERT ENERGY DISP.","map":609,"convention":475,"volume":465},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRT112CZJW","capacity":"24\" 11.6 CF COUNTER DEPTH","map":619,"convention":485,"volume":475},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRT112CZJZ","capacity":"24\" 11.6 CF COUNTER DEPTH","map":649,"convention":505,"volume":495},{"flag":"","brand":"AMANA","category":"T-03 REFRIGERATION","sku":"ARTX2419SW","capacity":"19 CF ENERGY STAR","map":699,"convention":548,"volume":535},{"flag":"","brand":"AMANA","category":"T-03 REFRIGERATION","sku":"ARTX2419SZ","capacity":"19 CF ENERGY STAR","map":729,"convention":571,"volume":557},{"flag":"Liquidación","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRT108FFDM","capacity":"","map":null,"convention":579,"volume":555},{"flag":"Liquidación","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRT518SZFM","capacity":"28\" 18 CF Adjustable Door Bins","map":779,"convention":635,"volume":625},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRTX3019SW","capacity":"30\" 19 CF Total Coverage Cooling","map":779,"convention":605,"volume":590},{"flag":"Liquidación","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRTX5419SZ","capacity":"19 CF ENERGY STAR","map":859,"convention":638,"volume":620},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRS312SNHM","capacity":"SXS 33\" 22 CF","map":999,"convention":785,"volume":775},{"flag":"Exceso","brand":"AMANA","category":"T-03 REFRIGERATION","sku":"ASI2575GRS","capacity":"SXS 36\" 25 CF","map":1349,"convention":1013,"volume":978},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRF560SEHZ","capacity":"FRENCH DOOR 30\" 20 CF","map":1359,"convention":1063,"volume":1038},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRS325SDHZ","capacity":"SXS 36\" 25 CF","map":1399,"convention":1125,"volume":1110},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRQA59CNKZ","capacity":"36\" 19.4 CF COUNTER DEPTH 4 DOOR","map":1479,"convention":1160,"volume":1145},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRFF3436RZ","capacity":"25 cf Max. Ice Capacity 3.7lb","map":2089,"convention":1599,"volume":1579},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRFF3536SZ","capacity":"30 cf Indoor Ice","map":1699,"convention":1340,"volume":1320},{"flag":"","brand":"WHIRLPOOL","category":"T-04 MWO","sku":"WM1807B","capacity":".7 CF BLACK","map":69,"convention":56,"volume":54},{"flag":"","brand":"WHIRLPOOL","category":"T-04 MWO","sku":"WM1811D","capacity":"1.1 CF SILVER","map":114,"convention":83,"volume":80},{"flag":"","brand":"WHIRLPOOL","category":"T-04 MWO","sku":"WM1811B","capacity":"1.1 CF BLACK","map":109,"convention":83,"volume":80},{"flag":"","brand":"WHIRLPOOL","category":"T-04 MWO","sku":"WMMS3130RS","capacity":"30-inch Microhood - 1.7 cu. ft.","map":null,"convention":243,"volume":237},{"flag":"","brand":"WHIRLPOOL","category":"T-04 MWO","sku":"WMMS3130RW","capacity":"30-inch Microhood - 1.7 cu. ft.","map":null,"convention":235,"volume":230},{"flag":"","brand":"WHIRLPOOL","category":"T-04 MWO","sku":"WMMS3130RZ","capacity":"30-inch Microhood - 1.7 cu. ft.","map":null,"convention":251,"volume":245},{"flag":"","brand":"WHIRLPOOL","category":"COOKTOPS","sku":"WCE55US0HB","capacity":"30-inch Electric Ceramic","map":null,"convention":400,"volume":390},{"flag":"","brand":"WHIRLPOOL","category":"COOKTOPS","sku":"WCE55US0HS","capacity":"30-inch Electric Ceramic","map":null,"convention":417,"volume":407},{"flag":"","brand":"WHIRLPOOL","category":"COOKTOPS","sku":"WCGK5030PS","capacity":"30-inch Electric Ceramic","map":null,"convention":388,"volume":379},{"flag":"","brand":"WHIRLPOOL","category":"COOKTOPS","sku":"WCGK5030PB","capacity":"30-inch Electric Ceramic","map":null,"convention":356,"volume":348},{"flag":"","brand":"WHIRLPOOL","category":"HOODS","sku":"WH7610D","capacity":"30-inch wall hood","map":null,"convention":117,"volume":114},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"COOKTOPS","sku":"KCED600GBL","capacity":"COOKTOPS","map":null,"convention":1073,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"COOKTOPS","sku":"KCED606GBL","capacity":"COOKTOPS","map":null,"convention":1312,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"COOKTOPS","sku":"KCES556HBL","capacity":"COOKTOPS","map":null,"convention":637,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"COOKTOPS","sku":"KCGS550ESS","capacity":"COOKTOPS","map":null,"convention":599,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"REFRIGERATORS","sku":"KRFC704FPS","capacity":"REFRIGERATORS","map":null,"convention":4381,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"RANGES","sku":"KSEB900ESS","capacity":"RANGES","map":null,"convention":1897,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"RANGES","sku":"KSGB900ESS","capacity":"RANGES","map":null,"convention":1935,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"REFRIGERATORS","sku":"KUWR214KSB","capacity":"WINE CELLAR","map":null,"convention":1622,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"HOODS","sku":"KXD4630YSS","capacity":"HOOD 30\" Retractable Downdraft","map":null,"convention":842,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"ICE MAKER","sku":"LKUIX535PPS","capacity":"ICE MAKER","map":null,"convention":1533,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"MAYTAG","category":"DRYERS","sku":"MED6500MW","capacity":"DRYERS","map":null,"convention":743,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"MAYTAG","category":"RANGES","sku":"MER4600LS","capacity":"RANGES","map":null,"convention":645,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"MAYTAG","category":"DRYERS","sku":"MGD6500MBK","capacity":"DRYERS","map":null,"convention":615,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"MAYTAG","category":"ACCESORIES","sku":"MTK2230PZ","capacity":"ACCESORIES","map":null,"convention":83,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"WHIRLPOOL","category":"HOODS","sku":"UVL5430JSS","capacity":"HOODS","map":null,"convention":553,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"WHIRLPOOL","category":"COOKTOPS INDUCTION","sku":"WCI55US0JB","capacity":"COOKTOPS INDUCTION","map":null,"convention":764,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"WHIRLPOOL","category":"RANGES","sku":"WEG745H0LZ","capacity":"RANGES","map":null,"convention":1119,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"WHIRLPOOL","category":"OVENS","sku":"WOS72EC7HS","capacity":"OVENS","map":null,"convention":1213,"volume":null}];
+const PRODUCTS=[{"flag":"","brand":"AMANA","category":"T-01 WASHERS","sku":"NTW4519JW","capacity":"3.5 CF TOP LOAD","map":489,"convention":439,"volume":429,"volume6":399},{"flag":"","brand":"AMANA","category":"T-07 DRYERS","sku":"NED4655EW","capacity":"6.5 CF ELECTRIC DRYER","map":459,"convention":439,"volume":429,"volume6":399},{"flag":"","brand":"AMANA","category":"T-07 DRYERS","sku":"NGD4655EW","capacity":"6.5 CF GAS DRYER","map":469,"convention":459,"volume":439,"volume6":429},{"flag":"","brand":"WHIRLPOOL","category":"T-01 WASHERS","sku":"WTW4955HW","capacity":"3.8 CF TOP LOAD","map":null,"convention":439,"volume":429,"volume6":399},{"flag":"","brand":"WHIRLPOOL","category":"T-01 WASHERS","sku":"WTW4105SW","capacity":"4.0 CF TOP LOAD","map":519,"convention":449,"volume":439,"volume6":429},{"flag":"","brand":"WHIRLPOOL","category":"T-01 WASHERS","sku":"WTW4107SW","capacity":"4.2 - 4.3 CF TOP LOAD","map":569,"convention":489,"volume":469,"volume6":449},{"flag":"","brand":"WHIRLPOOL","category":"T-07 DRYERS","sku":"WED4105SW","capacity":"7.0 CF ELECTRIC / ADAPTIVE DRY","map":549,"convention":499,"volume":479,"volume6":469},{"flag":"","brand":"WHIRLPOOL","category":"T-07 DRYERS","sku":"WGD4105SW","capacity":"7.0 CF GAS / ADAPTIVE DRY","map":549,"convention":499,"volume":479,"volume6":469},{"flag":"","brand":"MAYTAG","category":"T-01 WASHERS","sku":"MVW4005SW","capacity":"3.8 CF TOP LOAD","map":569,"convention":479,"volume":459,"volume6":449},{"flag":"","brand":"MAYTAG","category":"T-07 DRYERS","sku":"MED4005SW","capacity":"7.0 CF ELEC. WRINKLE PREVENT","map":549,"convention":479,"volume":459,"volume6":449},{"flag":"","brand":"WHIRLPOOL","category":"T-07 DRYERS","sku":"MGD4005SW","capacity":"7.0 CF GAS WRINKLE PREVENT","map":549,"convention":479,"volume":459,"volume6":449},{"flag":"Liquidación","brand":"WHIRLPOOL","category":"DRYERS","sku":"WED5010LW","capacity":"7.0 CF ELECT. MOISTURE SENSING DRY","map":599,"convention":502,"volume":483,"volume6":471},{"flag":"Liquidación","brand":"WHIRLPOOL","category":"DRYERS","sku":"WGD5010LW","capacity":"7.0 CF GAS MOISTURE SENSING DRY","map":599,"convention":502,"volume":483,"volume6":471},{"flag":"","brand":"MAYTAG","category":"T-01 WASHERS","sku":"MVWP586GW","capacity":"3.5 CF TOP L. 5 YEAR WA.","map":899,"convention":779,"volume":759,"volume6":749},{"flag":"","brand":"MAYTAG","category":"T-07 DRYERS","sku":"MEDP586KW","capacity":"7.4 CF ELEC. COMMERCIAL GRADE RESIDENCIAL","map":809,"convention":799,"volume":789,"volume6":759},{"flag":"","brand":"MAYTAG","category":"T-07 DRYERS","sku":"MGDP586KW","capacity":"7.4 CF GAS COMMERCIAL GRADE RESIDENCIAL","map":809,"convention":779,"volume":759,"volume6":749},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWW1002B","capacity":"20\" 4 BURNERS","map":269,"convention":249,"volume":239,"volume6":229},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWW1002Q","capacity":"20\" 4 BURNERS","map":269,"convention":249,"volume":239,"volume6":229},{"flag":"","brand":"AMANA","category":"T-02 RANGES","sku":"LAGR2110B","capacity":"30\" 6 BURNERS PORCELAIN COOKTOP","map":379,"convention":329,"volume":319,"volume6":309},{"flag":"","brand":"AMANA","category":"T-02 RANGES","sku":"LAGR4130G","capacity":"30\" 6 BURNERS 5.1 CF OVEN","map":419,"convention":369,"volume":359,"volume6":349},{"flag":"Exceso","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWFR3100Q","capacity":"30\" 6 BURNERS 5.1 CF OVEN","map":489,"convention":429,"volume":419,"volume6":399},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWFR3100B","capacity":"30\" 6 BURNERS 5.1 CF OVEN","map":509,"convention":439,"volume":429,"volume6":409},{"flag":"Liquidación","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWFR7000S","capacity":"30\" 6 BURNERS 5.1 CF OVEN WITH CAPELO GLASS TOP","map":529,"convention":491,"volume":473,"volume6":461},{"flag":"","brand":"AMANA","category":"T-02 RANGES","sku":"AGR6303MMS","capacity":"","map":null,"convention":589,"volume":569,"volume6":559},{"flag":"","brand":"AMANA","category":"T-02 RANGES","sku":"AEP222VAW","capacity":"20\" 2.6 CF ELECTRIC 4 BURNER","map":559,"convention":549,"volume":529,"volume6":519},{"flag":"","brand":"AMANA","category":"T-02 RANGES","sku":"AER6303MMS","capacity":"30\" 4.8 CF ELECT. Temp Assure™ Cooking System","map":719,"convention":629,"volume":619,"volume6":599},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"WFES3030RW","capacity":"30\" 5.3 CF ELECT ENERGY STAR","map":719,"convention":669,"volume":639,"volume6":629},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"WFES3030RB","capacity":"30\" 5.3 CF ELECT ENERGY STAR","map":709,"convention":669,"volume":639,"volume6":629},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"WFES3030RS","capacity":"30\" 5.3 CF ELECT ENERGY STAR","map":739,"convention":689,"volume":669,"volume6":649},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWFRE1330D","capacity":"30\" SLIDE-IN Tecnologia Ever Clean","map":729,"convention":669,"volume":649,"volume6":629},{"flag":"","brand":"WHIRLPOOL","category":"T-02 RANGES","sku":"LWFRE2450D","capacity":"30\" SLIDE-IN Tecnologia Ever Clean","map":null,"convention":779,"volume":759,"volume6":739},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WT02409D","capacity":"9 CF XPERT INVERTER","map":399,"convention":320,"volume":310},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WT1130M","capacity":"11.3 CF XPERT ENERGY","map":599,"convention":499,"volume":489,"volume6":479},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WT1133M","capacity":"11.3 CF XPERT ENERGY DISP.","map":609,"convention":502,"volume":483,"volume6":471},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRT112CZJW","capacity":"24\" 11.6 CF COUNTER DEPTH","map":619,"convention":539,"volume":519,"volume6":509},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRT112CZJZ","capacity":"24\" 11.6 CF COUNTER DEPTH","map":649,"convention":559,"volume":539,"volume6":519},{"flag":"","brand":"AMANA","category":"T-03 REFRIGERATION","sku":"ARTX2419SW","capacity":"19 CF ENERGY STAR","map":699,"convention":639,"volume":619,"volume6":599},{"flag":"","brand":"AMANA","category":"T-03 REFRIGERATION","sku":"ARTX2419SZ","capacity":"19 CF ENERGY STAR","map":729,"convention":649,"volume":629,"volume6":609},{"flag":"Liquidación","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRT108FFDM","capacity":"","map":null,"convention":579,"volume":555},{"flag":"Liquidación","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRT518SZFM","capacity":"28\" 18 CF Adjustable Door Bins","map":779,"convention":628,"volume":604,"volume6":590},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRTX3019SW","capacity":"30\" 19 CF Total Coverage Cooling","map":779,"convention":669,"volume":639,"volume6":629},{"flag":"Liquidación","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRTX5419SZ","capacity":"19 CF ENERGY STAR","map":859,"convention":638,"volume":620},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRS312SNHM","capacity":"SXS 33\" 22 CF","map":999,"convention":949,"volume":929,"volume6":899},{"flag":"Exceso","brand":"AMANA","category":"T-03 REFRIGERATION","sku":"ASI2575GRS","capacity":"SXS 36\" 25 CF","map":1349,"convention":1319,"volume":1299,"volume6":1259},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRF560SEHZ","capacity":"FRENCH DOOR 30\" 20 CF","map":1359,"convention":1399,"volume":1349,"volume6":1329},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRS325SDHZ","capacity":"SXS 36\" 25 CF","map":1399,"convention":1459,"volume":1399,"volume6":1359},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRQA59CNKZ","capacity":"36\" 19.4 CF COUNTER DEPTH 4 DOOR","map":1479,"convention":1599,"volume":1549,"volume6":1499},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRFF3436RZ","capacity":"25 cf Max. Ice Capacity 3.7lb","map":2089,"convention":1799,"volume":1769,"volume6":1699},{"flag":"","brand":"WHIRLPOOL","category":"T-03 REFRIGERATION","sku":"WRFF3536SZ","capacity":"30 cf Indoor Ice","map":1699,"convention":1899,"volume":1799,"volume6":1699},{"flag":"","brand":"WHIRLPOOL","category":"T-04 MWO","sku":"WM1807B","capacity":".7 CF BLACK","map":69,"convention":75,"volume":72,"volume6":70},{"flag":"","brand":"WHIRLPOOL","category":"T-04 MWO","sku":"WM1811D","capacity":"1.1 CF SILVER","map":114,"convention":119,"volume":109,"volume6":105},{"flag":"","brand":"WHIRLPOOL","category":"T-04 MWO","sku":"WM1811B","capacity":"1.1 CF BLACK","map":109,"convention":115,"volume":106,"volume6":102},{"flag":"","brand":"WHIRLPOOL","category":"T-04 MWO","sku":"WMMS3130RS","capacity":"30-inch Microhood - 1.7 cu. ft.","map":null,"convention":329,"volume":319,"volume6":309},{"flag":"","brand":"WHIRLPOOL","category":"T-04 MWO","sku":"WMMS3130RW","capacity":"30-inch Microhood - 1.7 cu. ft.","map":null,"convention":299,"volume":289,"volume6":279},{"flag":"","brand":"WHIRLPOOL","category":"T-04 MWO","sku":"WMMS3130RZ","capacity":"30-inch Microhood - 1.7 cu. ft.","map":null,"convention":339,"volume":329,"volume6":319},{"flag":"","brand":"WHIRLPOOL","category":"COOKTOPS","sku":"WCE55US0HB","capacity":"30-inch Electric Ceramic","map":null,"convention":463,"volume":445,"volume6":435},{"flag":"","brand":"WHIRLPOOL","category":"COOKTOPS","sku":"WCE55US0HS","capacity":"30-inch Electric Ceramic","map":null,"convention":472,"volume":454,"volume6":443},{"flag":"","brand":"WHIRLPOOL","category":"COOKTOPS","sku":"WCGK5030PS","capacity":"30-inch Electric Ceramic","map":null,"convention":421,"volume":405,"volume6":396},{"flag":"","brand":"WHIRLPOOL","category":"COOKTOPS","sku":"WCGK5030PB","capacity":"30-inch Electric Ceramic","map":null,"convention":397,"volume":382,"volume6":372},{"flag":"","brand":"WHIRLPOOL","category":"HOODS","sku":"WH7610D","capacity":"30-inch wall hood","map":null,"convention":117,"volume":114},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"COOKTOPS","sku":"KCED600GBL","capacity":"COOKTOPS","map":null,"convention":1315,"volume":1265,"volume6":1235},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"COOKTOPS","sku":"KCED606GBL","capacity":"COOKTOPS","map":null,"convention":1449,"volume":1394,"volume6":1360},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"COOKTOPS","sku":"KCES556HBL","capacity":"COOKTOPS","map":null,"convention":703,"volume":677,"volume6":660},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"COOKTOPS","sku":"KCGS550ESS","capacity":"COOKTOPS","map":null,"convention":599,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"REFRIGERATORS","sku":"KRFC704FPS","capacity":"REFRIGERATORS","map":null,"convention":4381,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"RANGES","sku":"KSEB900ESS","capacity":"RANGES","map":null,"convention":1897,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"RANGES","sku":"KSGB900ESS","capacity":"RANGES","map":null,"convention":1935,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"REFRIGERATORS","sku":"KUWR214KSB","capacity":"WINE CELLAR","map":null,"convention":1622,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"HOODS","sku":"KXD4630YSS","capacity":"HOOD 30\" Retractable Downdraft","map":null,"convention":963,"volume":927,"volume6":904},{"flag":"Solo inv disp en Lewar","brand":"KITCHENAID","category":"ICE MAKER","sku":"LKUIX535PPS","capacity":"ICE MAKER","map":null,"convention":1533,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"MAYTAG","category":"DRYERS","sku":"MED6500MW","capacity":"DRYERS","map":null,"convention":743,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"MAYTAG","category":"RANGES","sku":"MER4600LS","capacity":"RANGES","map":null,"convention":645,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"MAYTAG","category":"DRYERS","sku":"MGD6500MBK","capacity":"DRYERS","map":null,"convention":552,"volume":532,"volume6":519},{"flag":"Solo inv disp en Lewar","brand":"MAYTAG","category":"ACCESORIES","sku":"MTK2230PZ","capacity":"ACCESORIES","map":null,"convention":100,"volume":97,"volume6":94},{"flag":"Solo inv disp en Lewar","brand":"WHIRLPOOL","category":"HOODS","sku":"UVL5430JSS","capacity":"HOODS","map":null,"convention":611,"volume":588,"volume6":574},{"flag":"Solo inv disp en Lewar","brand":"WHIRLPOOL","category":"COOKTOPS INDUCTION","sku":"WCI55US0JB","capacity":"COOKTOPS INDUCTION","map":null,"convention":843,"volume":812,"volume6":792},{"flag":"Solo inv disp en Lewar","brand":"WHIRLPOOL","category":"RANGES","sku":"WEG745H0LZ","capacity":"RANGES","map":null,"convention":1119,"volume":null},{"flag":"Solo inv disp en Lewar","brand":"WHIRLPOOL","category":"OVENS","sku":"WOS72EC7HS","capacity":"OVENS","map":null,"convention":1213,"volume":null}];
 
-const LARGE_PRODUCTS=PRODUCTS.map(p=>({...p,division:"large",sourceCatalog:"Lewar Equipos Large Appl 4.9.2026",sourceUrl:"https://docs.google.com/presentation/d/1kpt_9ldwkTcIowv3ekGBkflQuq1TqpmIHJcauzLyZEw/edit"}));
+const LARGE_PRODUCTS=[
+  ...PRODUCTS.map(p=>({...p,division:"large",sourceCatalog:"Lewar Equipos Large Appl 4.9.2026",sourceUrl:"https://docs.google.com/presentation/d/1kpt_9ldwkTcIowv3ekGBkflQuq1TqpmIHJcauzLyZEw/edit"})),
+  ...[
+    {
+      "sku": "WFG505M0MS",
+      "category": "T-02 RANGES",
+      "capacity": "Estufa de gas de 30″ con horno de 5.1 pies³",
+      "specs": [
+        "5 quemadores, incluidos dos SpeedHeat™.",
+        "Parrillas de hierro fundido de borde a borde, aptas para lavaplatos.",
+        "Tecnología Frozen Bake™ para cocinar alimentos congelados seleccionados sin precalentar."
+      ],
+      "image": "https://www.whirlpool.com/is/image/content/dam/global/whirlpool/cooking/range/images/hero-WFG505M0MS.tif?fmt=webp-alpha&wid=721",
+      "sourceUrl": "https://www.whirlpool.com/kitchen/cooking/ranges/gas/p.5.1-cu.-ft.-freestanding-gas-range.wfg505m0ms.html"
+    },
+    {
+      "sku": "WFGS3030RS",
+      "category": "T-02 RANGES",
+      "capacity": "Estufa de gas de 30″ con modo Crispy",
+      "specs": [
+        "4 quemadores, incluidos dos SpeedHeat™.",
+        "Parrillas de hierro fundido aptas para lavaplatos.",
+        "Modo Crispy para un acabado crujiente."
+      ],
+      "image": "https://www.whirlpool.com/is/image/content/dam/global/whirlpool/cooking/range/images/hero-WFGS3030RS.tif?fmt=webp-alpha&wid=721",
+      "sourceUrl": "https://www.whirlpool.com/kitchen/cooking/ranges/gas/p.WFGS3030RS.html"
+    },
+    {
+      "sku": "WFGS3330RS",
+      "category": "T-02 RANGES",
+      "capacity": "Estufa de gas de 30″ con modo Crispy y zona para plancha",
+      "specs": [
+        "5 quemadores, con un quemador ovalado en la zona para plancha.",
+        "Modo Crispy para un acabado crujiente.",
+        "Modo sin precalentamiento para alimentos congelados seleccionados."
+      ],
+      "image": "https://www.whirlpool.com/is/image/content/dam/global/whirlpool/cooking/range/images/hero-WFGS3330RS.tif?fmt=webp-alpha&wid=721",
+      "sourceUrl": "https://www.whirlpool.com/kitchen/cooking/ranges/gas/p.30-inch-gas-range-with-crispy-mode-and-griddle-zone.wfgs3330rs.html"
+    },
+    {
+      "sku": "WM1807W",
+      "category": "T-04 MWO",
+      "capacity": "Microondas blanco de 0.7 pies³ (20 L)",
+      "specs": [
+        "5 niveles de potencia.",
+        "4 opciones de descongelación y 12 programas de cocción automática.",
+        "Función Mantener Caliente y plato giratorio de vidrio."
+      ],
+      "image": "https://whirlpoolgtml.vtexassets.com/arquivos/ids/156078/WM1807W-00.jpg?v=638786248058670000",
+      "sourceUrl": "https://www.whirlpool.gt/microondas-0-7-pies-blanco-wm1807w/p"
+    },
+    {
+      "sku": "LWMC30309LB",
+      "category": "T-04 MWO",
+      "capacity": "Microondas negro de 0.9 pies³",
+      "specs": [
+        "10 niveles de potencia.",
+        "Inicio rápido con opción de añadir 30 segundos.",
+        "Función Mantener Caliente."
+      ],
+      "image": "https://whirlpoolgtml.vtexassets.com/arquivos/ids/156748/LWMC30309LB-00.jpg?v=638786250916830000",
+      "sourceUrl": "https://www.whirlpool.gt/microondas-0-9-color-negro-lwmc30309lb/p"
+    },
+    {
+      "sku": "WM3911D",
+      "category": "T-04 MWO",
+      "capacity": "Microondas plateado de 1.0 pie³ (29 L) con Air Fry",
+      "specs": [
+        "Cuatro funciones de cocción con microondas, Air Fry, convección y dorado.",
+        "Interior de acero inoxidable.",
+        "Función Auto Clean con vapor."
+      ],
+      "image": "https://whirlpoolco.vtexassets.com/arquivos/ids/157244-1440-auto/WM3911D-00.webp?quality=80&v=638315418535800000",
+      "sourceUrl": "https://www.whirlpool.com.co/microondas-de-mesa-con-funcion-airfry-29lts-wm3911d/p"
+    }
+  ].map(p=>({...p,brand:"WHIRLPOOL",division:"large",sourceCatalog:"Whirlpool"}))
+];
 const SMALL_PRODUCTS=[...(window.LEWAR_SMALL_1||[]),...(window.LEWAR_SMALL_2||[]),...(window.LEWAR_SMALL_3||[])];
 const CORIAT_PRODUCTS=[...(window.LEWAR_CORIAT_1||[]),...(window.LEWAR_CORIAT_2||[]),...(window.LEWAR_CORIAT_3||[]),...(window.LEWAR_CORIAT_4||[])];
-const BANNER_PHOTOS={"WTW4955HW":{"src":"./assets/banner-4k/WTW4955HW-960.webp","srcset":"./assets/banner-4k/WTW4955HW-960.webp 582w, ./assets/banner-4k/WTW4955HW-1920.webp 1163w, ./assets/banner-4k/WTW4955HW-3840.webp 2326w"},"NED4655EW":{"src":"./assets/banner-4k/NED4655EW-960.webp","srcset":"./assets/banner-4k/NED4655EW-960.webp 960w, ./assets/banner-4k/NED4655EW-1920.webp 1920w, ./assets/banner-4k/NED4655EW-3840.webp 3840w"},"MVW4005SW":{"src":"./assets/banner-4k/MVW4005SW-960.webp","srcset":"./assets/banner-4k/MVW4005SW-960.webp 614w, ./assets/banner-4k/MVW4005SW-1920.webp 1228w, ./assets/banner-4k/MVW4005SW-3840.webp 2456w"},"NTW4519JW":{"src":"./assets/banner-4k/NTW4519JW-960.webp","srcset":"./assets/banner-4k/NTW4519JW-960.webp 960w, ./assets/banner-4k/NTW4519JW-1920.webp 1920w, ./assets/banner-4k/NTW4519JW-3840.webp 3840w"},"WGD4815EW":{"src":"./assets/banner-4k/WGD4815EW-960.webp","srcset":"./assets/banner-4k/WGD4815EW-960.webp 624w, ./assets/banner-4k/WGD4815EW-1920.webp 1248w, ./assets/banner-4k/WGD4815EW-3840.webp 2495w"}};
+const BANNER_PHOTOS={"WTW4955HW":{"src":"./assets/banner-4k/WTW4955HW-960.webp","srcset":"./assets/banner-4k/WTW4955HW-960.webp 582w, ./assets/banner-4k/WTW4955HW-1920.webp 1163w, ./assets/banner-4k/WTW4955HW-3840.webp 2326w"},"NED4655EW":{"src":"./assets/banner-4k/NED4655EW-960.webp","srcset":"./assets/banner-4k/NED4655EW-960.webp 960w, ./assets/banner-4k/NED4655EW-1920.webp 1920w, ./assets/banner-4k/NED4655EW-3840.webp 3840w"},"MVW4005SW":{"src":"./assets/banner-4k/MVW4005SW-960.webp","srcset":"./assets/banner-4k/MVW4005SW-960.webp 614w, ./assets/banner-4k/MVW4005SW-1920.webp 1228w, ./assets/banner-4k/MVW4005SW-3840.webp 2456w"},"NTW4519JW":{"src":"./assets/banner-4k/NTW4519JW-960.webp","srcset":"./assets/banner-4k/NTW4519JW-960.webp 960w, ./assets/banner-4k/NTW4519JW-1920.webp 1920w, ./assets/banner-4k/NTW4519JW-3840.webp 3840w"}};
 const ALL_PRODUCTS=[...LARGE_PRODUCTS,...SMALL_PRODUCTS,...CORIAT_PRODUCTS];
 const MASTER_CLIENTS=[{"id":"CLI-001","name":"AHORRO MUEBLES","seller":"Reynaldo Olivencia","term":"","active":true,"level":"","username":"ahorromuebles"},{"id":"CLI-002","name":"Almacenes Arilope, Inc.","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"almacenesarilopeinc"},{"id":"CLI-003","name":"Arocho Repair (Arocho Enseres y Más)","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"arochorepairarochoensere"},{"id":"CLI-004","name":"Arona Home Essentials","seller":"José Ruiz","term":"","active":true,"level":"","username":"aronahomeessentials"},{"id":"CLI-005","name":"Brother's Furniture Discount","seller":"Luis Donate","term":"","active":true,"level":"","username":"brothersfurniturediscoun"},{"id":"CLI-006","name":"Brother's Furniture Discount / López Torres LLC","seller":"Luis Donate","term":"","active":true,"level":"","username":"brothersfurniturediscoun"},{"id":"CLI-007","name":"Cabo Rojo Discount House Inc.","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"caborojodiscounthouseinc"},{"id":"CLI-008","name":"Camacho Muebles & Enseres - Yauco","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"camachomueblesenseresyau"},{"id":"CLI-009","name":"Carrasquillo Discount Inc.","seller":"Luis Donate","term":"","active":true,"level":"","username":"carrasquillodiscountinc"},{"id":"CLI-010","name":"Casa Moderna","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"casamoderna"},{"id":"CLI-011","name":"Casa Muebles","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"casamuebles"},{"id":"CLI-012","name":"Casa Muebles (La Subasta de Guayama Inc.)","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"casamuebleslasubastadegu"},{"id":"CLI-013","name":"Cash Outlet - Hormigueros","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"cashoutlethormigueros"},{"id":"CLI-014","name":"Cash Outlet - Rincón","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"cashoutletrincon"},{"id":"CLI-015","name":"Colón Appliance Parts","seller":"Luis Donate","term":"","active":true,"level":"","username":"colonapplianceparts"},{"id":"CLI-016","name":"Comercial Nevárez Inc.","seller":"José Ruiz","term":"","active":true,"level":"","username":"comercialnevarezinc"},{"id":"CLI-017","name":"El Resuelve Inc.","seller":"Luis Donate","term":"","active":true,"level":"","username":"elresuelveinc"},{"id":"CLI-018","name":"Enseres Chino LLC","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"ensereschinollc"},{"id":"CLI-019","name":"Enseres Gabinetes Express","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"enseresgabinetesexpress"},{"id":"CLI-020","name":"Enseres PR","seller":"Luis Donate","term":"","active":true,"level":"","username":"enserespr"},{"id":"CLI-021","name":"Mattress y Algo Más","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"mattressyalgomas"},{"id":"CLI-022","name":"Me Salvé Inc.","seller":"José Ruiz","term":"","active":true,"level":"","username":"mesalveinc"},{"id":"CLI-023","name":"Milan Home Appliance Center (Maytag) - Sabana Grande","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"milanhomeappliancecenter"},{"id":"CLI-024","name":"Mueblería Columbia","seller":"Luis Donate","term":"","active":true,"level":"","username":"muebleriacolumbia"},{"id":"CLI-025","name":"Mueblería Columbia Inc.","seller":"Luis Donate","term":"","active":true,"level":"","username":"muebleriacolumbiainc"},{"id":"CLI-026","name":"Mueblería del Río / Lijas Gas","seller":"Luis Donate","term":"","active":true,"level":"","username":"muebleriadelriolijasgas"},{"id":"CLI-027","name":"Mueblería El Duque","seller":"Luis Donate","term":"","active":true,"level":"","username":"muebleriaelduque"},{"id":"CLI-028","name":"Mueblería Hermanos Rivera","seller":"Luis Donate","term":"","active":true,"level":"","username":"muebleriahermanosrivera"},{"id":"CLI-029","name":"Mueblería Ileanita","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"muebleriaileanita"},{"id":"CLI-030","name":"Mueblería La 15","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"muebleriala15"},{"id":"CLI-031","name":"Mueblería La Novia Elegante & Junior Discount","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"mueblerialanoviaelegante"},{"id":"CLI-032","name":"Mueblería La Reina del Hogar","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"mueblerialareinadelhogar"},{"id":"CLI-033","name":"Mueblería Multimarcas Express","seller":"Luis Donate","term":"","active":true,"level":"","username":"muebleriamultimarcasexpr"},{"id":"CLI-034","name":"Mueblería Novoa Inc.","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"mueblerianovoainc"},{"id":"CLI-035","name":"Mueblería Ofelia","seller":"Luis Donate","term":"","active":true,"level":"","username":"muebleriaofelia"},{"id":"CLI-036","name":"Mueblería Super Discount - Lajas","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"muebleriasuperdiscountla"},{"id":"CLI-037","name":"Mueblería Super Discount - San Germán","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"muebleriasuperdiscountsa"},{"id":"CLI-038","name":"Mueblería TAR","seller":"Luis Donate","term":"","active":true,"level":"","username":"muebleriatar"},{"id":"CLI-039","name":"Mueblería Tu Casa Nueva","seller":"Luis Donate","term":"","active":true,"level":"","username":"muebleriatucasanueva"},{"id":"CLI-040","name":"Mueblería Yabucoeña","seller":"Luis Donate","term":"","active":true,"level":"","username":"muebleriayabucoena"},{"id":"CLI-041","name":"Mueblería Zaida","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"muebleriazaida"},{"id":"CLI-042","name":"Mueblerías Camacho Inc. - San Germán","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"muebleriascamachoincsang"},{"id":"CLI-043","name":"Muebles por Menos","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"mueblespormenos"},{"id":"CLI-044","name":"Muebles Selectos - Aguada","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"mueblesselectosaguada"},{"id":"CLI-045","name":"MVP Imports LLC","seller":"Luis Donate","term":"","active":true,"level":"","username":"mvpimportsllc"},{"id":"CLI-046","name":"Progressive Sales & Service Inc.","seller":"José Ruiz","term":"","active":true,"level":"","username":"progressivesalesservicei"},{"id":"CLI-047","name":"Retozando Negociamos","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"retozandonegociamos"},{"id":"CLI-048","name":"Retozando Negociamos Inc.","seller":"Julio Gonzalez","term":"","active":true,"level":"","username":"retozandonegociamosinc"},{"id":"CLI-049","name":"RM Discount (RM Muebles y Enseres Inc.)","seller":"José Ruiz","term":"","active":true,"level":"","username":"rmdiscountrmmueblesyense"},{"id":"CLI-050","name":"Rosas Depot LLC","seller":"José Ruiz","term":"","active":true,"level":"","username":"rosasdepotllc"},{"id":"CLI-051","name":"Sammy's S.E. Electronics","seller":"José Ruiz","term":"","active":true,"level":"","username":"sammysseelectronics"},{"id":"CLI-052","name":"Soto Xtra Hardware, Inc.","seller":"Luis Donate","term":"","active":true,"level":"","username":"sotoxtrahardwareinc"},{"id":"CLI-053","name":"Valdes Corporation","seller":"Luis Donate","term":"","active":true,"level":"","username":"valdescorporation"},{"id":"CLI-054","name":"Zayas Comercial Inc.","seller":"Luis Donate","term":"","active":true,"level":"","username":"zayascomercialinc"}];
 let currentDivision="large";
@@ -590,7 +711,7 @@ const CLIENTS={
 };
 const USERMAP=Object.fromEntries(Object.entries(CLIENTS).map(([k,v])=>[v.user,k]));
 let currentKey="la15";
-let cart=JSON.parse(localStorage.getItem("lewarCart")||"{}");
+let cart=JSON.parse(localStorage.getItem("lewarCart")||"{}");for(const sku of Object.keys(cart))if(!ALL_PRODUCTS.some(product=>product.sku===sku))delete cart[sku];localStorage.setItem("lewarCart",JSON.stringify(cart));
 let orders=JSON.parse(localStorage.getItem("lewarOrders")||"null")||[
  {id:"LW-2026-0156",date:"09/28/2026",status:"Procesada",total:2056},
  {id:"LW-2026-0148",date:"09/15/2026",status:"En tránsito",total:1299},
@@ -604,16 +725,16 @@ let selectedSku=ALL_PRODUCTS[0]?.sku||"";
 function money(v){return new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2}).format(Number(v)||0)}
 function esc(s){return String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[m]))}
 function cid(s){return String(s).replace(/[^a-zA-Z0-9_-]/g,"_")}
-function basePrice(p){return Number(p.volume||p.convention||p.map||0)}
+function basePrice(p){return Number(p.convention||p.volume||p.map||0)}
 function clientPrice(p,key=currentKey){
   if(key==="connected"){
     const promo=activePromo(p.sku);
-    return ((promo?.price_cents||sapSaleBySku.get(stockSku(p.sku))||0)/100);
+    return ((promo?.price_cents||quantityPriceCents(p.sku,1)||sapSaleBySku.get(stockSku(p.sku))||0)/100);
   }
   if(overrides[key]&&overrides[key][p.sku]!=null&&overrides[key][p.sku]!=="") return Number(overrides[key][p.sku]);
   const b=basePrice(p); if(!b)return 0; if(key==="admin")return b; return Math.max(1,Math.round(b*CLIENTS[key].factor));
 }
-let stockBySku=new Map(),sapSaleBySku=new Map(),promoBySku=new Map(),masterPhotos=new Map(),portalStockOverrides=new Map(),stockCutoff=null,stockOnHand=false,customerStockMode=false,portalMaster=false,portalManagement=null,portalDisplayName=null,portalAccountName='',inventoryItems=[];
+let stockBySku=new Map(),sapSaleBySku=new Map(),quantityPricesBySku=new Map(),promoBySku=new Map(),masterPhotos=new Map(),portalStockOverrides=new Map(),stockCutoff=null,stockOnHand=false,customerStockMode=false,portalMaster=false,portalManagement=null,portalDisplayName=null,portalAccountName='',inventoryItems=[];
 const stockSku=sku=>String(sku).trim().toUpperCase();
 function puertoRicoDate(){
  const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Puerto_Rico',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
@@ -623,11 +744,35 @@ function activePromo(sku){
  const promo=promoBySku.get(stockSku(sku));
  return promo&&promo.valid_through>=puertoRicoDate()?promo:null;
 }
+function quantityPriceCents(sku,quantity=1){
+  const tiers=quantityPricesBySku.get(stockSku(sku));
+  if(!tiers)return 0;
+  return quantity>=6?tiers[2]:quantity>=3?tiers[1]:tiers[0];
+}
 function unitPriceFor(p,quantity=1){
   const promo=currentKey==='connected'?activePromo(p.sku):null;
-  if(promo&&Number.isInteger(promo.volume_cents)&&promo.volume_cents>0&&quantity>=(promo.volume_min_qty||3))
-    return promo.volume_cents/100;
-  return clientPrice(p);
+  if(promo){
+    if(Number.isInteger(promo.volume_cents)&&promo.volume_cents>0&&quantity>=(promo.volume_min_qty||3))return promo.volume_cents/100;
+    return promo.price_cents/100;
+  }
+  const tierCents=currentKey==='connected'?quantityPriceCents(p.sku,quantity):0;
+  return tierCents?tierCents/100:clientPrice(p);
+}
+function quantityPriceLabel(quantity=1){return quantity>=6?'6 o más unidades':quantity>=3?'3–5 unidades':'1–2 unidades';}
+function volumePriceNotice(p){
+  if(currentKey!=='connected')return '';
+  const tiers=quantityPricesBySku.get(stockSku(p.sku));
+  const promo=activePromo(p.sku);
+  if(promo?.volume_cents)return '<p class="catalogSourceBadge">Desde '+(promo.volume_min_qty||3)+' unidades del mismo modelo: '+money(promo.volume_cents/100)+' c/u · hasta '+esc(promo.valid_through)+'</p>';
+  if(promo||!tiers)return '';
+  return '<div class="volumePrices" aria-label="Precios por cantidad del mismo modelo">'+tiers.map((cents,i)=>'<div><span>'+['1–2 unidades','3–5 unidades','6 o más unidades'][i]+'</span><b>'+money(cents/100)+' c/u</b></div>').join('')+'</div>';
+}
+function updateCardPrice(select,sku){
+  const product=ALL_PRODUCTS.find(p=>p.sku===sku),card=select.closest('.productCard');
+  if(!product||!card)return;
+  const price=card.querySelector('.priceNow'),label=card.querySelector('.priceQtyLabel');
+  if(price)price.textContent=money(unitPriceFor(product,Number(select.value)));
+  if(label)label.textContent=quantityPriceLabel(Number(select.value));
 }
 function availableOverride(sku){return currentKey==='connected'&&!customerStockMode?portalStockOverrides.get(stockSku(sku)):undefined;}
 function customerAvailability(sku){return customerStockMode?stockBySku.get(stockSku(sku)):undefined;}
@@ -668,6 +813,10 @@ window.setPortalStock=function(snapshot){
     [...promos].some(([sku,rule])=>JSON.stringify(rule)!==JSON.stringify(promoBySku.get(sku)));
   promoBySku=promos;
   const edits=snapshot?.productEdits||[];
+  const quantityPrices=new Map(edits.filter(edit=>[edit.sale_cents,edit.volume_3_cents,edit.volume_6_cents].every(cents=>Number.isSafeInteger(cents)&&cents>0))
+    .map(edit=>[stockSku(edit.sku),[edit.sale_cents,edit.volume_3_cents,edit.volume_6_cents]]));
+  const quantityPricesChanged=quantityPrices.size!==quantityPricesBySku.size||[...quantityPrices].some(([sku,tiers])=>JSON.stringify(tiers)!==JSON.stringify(quantityPricesBySku.get(sku)));
+  quantityPricesBySku=quantityPrices;
   const availability=new Map(edits.filter(edit=>Number.isSafeInteger(edit.available_qty)&&edit.available_qty>=0).map(edit=>[edit.sku,edit.available_qty]));
   const availabilityChanged=availability.size!==portalStockOverrides.size||[...availability].some(([sku,qty])=>portalStockOverrides.get(sku)!==qty);
   portalStockOverrides=availability;
@@ -695,16 +844,16 @@ window.setPortalStock=function(snapshot){
   }
   const salesChanged=salePrices.size!==sapSaleBySku.size||[...salePrices].some(([sku,cents])=>sapSaleBySku.get(sku)!==cents);
   sapSaleBySku=salePrices;
-  if((salesChanged||promoChanged||photosChanged||availabilityChanged)&&currentKey==='connected'){
+  if((salesChanged||quantityPricesChanged||promoChanged||photosChanged||availabilityChanged)&&currentKey==='connected'){
     renderDashboard();renderCatalog();renderFavorites();renderCart();
     if(!document.getElementById('view-detail').classList.contains('hidden')){
       const quantity=document.getElementById('detailQty')?.textContent;
       renderDetail();
-      if(quantity&&document.getElementById('detailQty'))document.getElementById('detailQty').textContent=quantity;
+      if(quantity&&document.getElementById('detailQty')){document.getElementById('detailQty').textContent=quantity;detailQty(0);}
     }
   }
   const pricing=document.getElementById('catalogPriceSource');
-  if(pricing)pricing.textContent=sapSaleBySku.size?' Precios de venta SAP al '+stockCutoff+' y ajustes del portal.':' Precios SAP por confirmar.';
+  if(pricing)pricing.textContent=quantityPricesBySku.size?' Lista 2027 vigente desde el 1 de diciembre de 2026: 1–2, 3–5 y 6 o más unidades.':sapSaleBySku.size?' Precios de venta SAP al '+stockCutoff+' y ajustes del portal.':' Precios SAP por confirmar.';
   const source=document.getElementById('catalogStockSource');
   if(source)source.textContent=stockCutoff?' · Existencias al '+stockCutoff+(stockOnHand?' · disponibilidad para ordenar por confirmar.':'.'):' · Existencias por confirmar.';
   if(currentKey==='connected')renderInventory();
@@ -815,10 +964,10 @@ function productCard(p){
  const baseline=actualPromo?((sapSaleBySku.get(stockSku(p.sku))||0)/100):regular;
  const regularHtml=(baseline&&price&&baseline>price)?'<div class="priceOld">'+money(baseline)+'</div>':'<div class="priceOld">&nbsp;</div>';
  const promo=currentKey==='connected'?activePromo(p.sku):null;
- const volumeLabel=promo?.volume_cents?'<div class="catalogSourceBadge">3 o más del mismo modelo: '+money(promo.volume_cents/100)+' c/u · hasta '+esc(promo.valid_through)+'</div>':'';
- const priceHtml=price?'<div class="priceNow">'+money(price)+'</div>'+volumeLabel:'<div class="noPrice">Precio por confirmar</div>';
+ const volumeLabel=volumePriceNotice(p);
+ const priceHtml=price?'<div class="priceNow">'+money(price)+'</div>'+(quantityPricesBySku.has(stockSku(p.sku))&&!promo?'<div class="priceQtyLabel">1–2 unidades</div>':'')+volumeLabel:'<div class="noPrice">Precio por confirmar</div>';
  const stockHtml=!customerStockMode?'<div class="inventoryProductStock'+(stockCutoff?'':' pending')+'" data-stock-sku="'+esc(p.sku)+'" title="'+esc(stockTitle(p.sku))+'">'+esc(availabilityText(p))+'</div>':'';
- const action=price&&customerAvailability(p.sku)!=='out'&&availableOverride(p.sku)!==0?'<select class="qty" id="qty-'+cid(p.sku)+'"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option></select><button class="addBtn" onclick="addToCart(\''+esc(p.sku)+'\')">Agregar</button>':'<button class="addBtn infoOnly" style="grid-column:1/-1" onclick="openProduct(\''+esc(p.sku)+'\')">Ver ficha</button>';
+ const action=price&&customerAvailability(p.sku)!=='out'&&availableOverride(p.sku)!==0?'<select class="qty" aria-label="Cantidad" onchange="updateCardPrice(this,\''+esc(p.sku)+'\')" id="qty-'+cid(p.sku)+'"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>10</option></select><button class="addBtn" onclick="addToCart(\''+esc(p.sku)+'\')">Agregar</button>':'<button class="addBtn infoOnly" style="grid-column:1/-1" onclick="openProduct(\''+esc(p.sku)+'\')">Ver ficha</button>';
  return '<article class="productCard"><div class="productImage" onclick="openProduct(\''+esc(p.sku)+'\')"><span class="avail" data-stock-sku="'+esc(p.sku)+'" title="'+esc(stockTitle(p.sku))+'">'+esc(availabilityText(p))+'</span><button class="heart" onclick="event.stopPropagation();toggleFav(\''+esc(p.sku)+'\')">'+(fav?'♥':'♡')+'</button>'+productVisual(p)+'</div><div class="productBrand">'+esc(p.brand)+'</div><div class="productSku" onclick="openProduct(\''+esc(p.sku)+'\')">'+esc(p.sku)+'</div><div class="productDesc">'+esc(desc(p))+'</div><div class="catalogSourceBadge">'+esc(divisionLabel(p.division))+'</div>'+regularHtml+priceHtml+stockHtml+'<div class="cardActions">'+action+'</div></article>';
 }
 function renderDashboard(){
@@ -899,14 +1048,19 @@ function renderDetail(){
  const specs=(p.specs&&p.specs.length?p.specs:[desc(p),"Producto distribuido por Lewar LogDistributors","Disponibilidad sujeta a confirmación","Garantía según marca y modelo"]).map(x=>'<li>'+esc(x)+'</li>').join("");
 
  const promo=currentKey==='connected'?activePromo(p.sku):null;
- const volumeNotice=promo?.volume_cents?'<p class="lead">Precio especial desde '+(promo.volume_min_qty||3)+' unidades del mismo modelo: <b>'+money(promo.volume_cents/100)+' c/u</b>. Vigente hasta '+esc(promo.valid_through)+'.</p>':'';
- const priceBlock=price?'<div class="reg">'+(regular?'Precio regular distribuidor: <s>'+money(regular)+'</s>':'')+'</div><div class="clientPrice">Su precio ('+esc(CLIENTS[currentKey].name)+'): <strong>'+money(price)+'</strong></div><div class="detailBuy"><div class="stepper"><button onclick="detailQty(-1)">−</button><span id="detailQty">1</span><button onclick="detailQty(1)">+</button></div><button class="primary" '+(customerAvailability(p.sku)==='out'||availableOverride(p.sku)===0?'disabled':'')+' onclick="addDetailToCart()">Agregar al carrito</button></div>':'<div class="clientPrice">Precio para '+esc(CLIENTS[currentKey].name)+': <strong style="font-size:18px;color:#344054">Pendiente de asignar</strong></div><p class="lead">Confirma el precio con el equipo de Lewar.</p>';
+ const volumeNotice=volumePriceNotice(p);
+ const priceBlock=price?'<div class="reg">'+(regular?'Precio regular distribuidor: <s>'+money(regular)+'</s>':'')+'</div><div class="clientPrice">Su precio ('+esc(CLIENTS[currentKey].name)+'): <strong id="detailUnitPrice">'+money(price)+'</strong></div><div class="detailBuy"><div class="stepper"><button onclick="detailQty(-1)">−</button><span id="detailQty">1</span><button onclick="detailQty(1)">+</button></div><button class="primary" '+(customerAvailability(p.sku)==='out'||availableOverride(p.sku)===0?'disabled':'')+' onclick="addDetailToCart()">Agregar al carrito</button></div>':'<div class="clientPrice">Precio para '+esc(CLIENTS[currentKey].name)+': <strong style="font-size:18px;color:#344054">Pendiente de asignar</strong></div><p class="lead">Confirma el precio con el equipo de Lewar.</p>';
  document.getElementById("detailWrap").innerHTML='<div class="detail"><div class="detailMainImage">'+productVisual(p,"detail")+'</div><div class="detailInfo"><div class="productBrand">'+esc(p.brand)+'</div><h1>'+esc(p.sku)+'</h1><div class="detailSub">'+esc(desc(p))+'</div><div class="stock" data-stock-sku="'+esc(p.sku)+'" title="'+esc(stockTitle(p.sku))+'">'+esc(availabilityText(p))+'</div><div class="catalogSourceBadge">Fuente: '+esc(p.sourceCatalog||"Catálogo Lewar")+'</div><h3>Información del producto</h3><ul>'+specs+'</ul><div class="detailPriceBlock">'+priceBlock+volumeNotice+'</div></div></div>';
 }
-function detailQty(d){const el=document.getElementById("detailQty");el.textContent=Math.max(1,Number(el.textContent)+d)}
+function detailQty(d){
+  const el=document.getElementById('detailQty');
+  el.textContent=Math.max(1,Math.min(99,Number(el.textContent)+d));
+  const product=ALL_PRODUCTS.find(p=>p.sku===selectedSku),price=document.getElementById('detailUnitPrice');
+  if(product&&price)price.textContent=money(unitPriceFor(product,Number(el.textContent)));
+}
 function addDetailToCart(){const q=Number(document.getElementById("detailQty").textContent)||1;if(!addQuantity(selectedSku,q))return;saveCart();renderCart();updateCartBubble();showView("cart")}
 function addToCart(sku){const q=Number(document.getElementById("qty-"+cid(sku))?.value)||1;if(!addQuantity(sku,q))return;saveCart();updateCartBubble()}
-function addQuantity(sku,q){
+function addQuantity(sku,q){ if(!ALL_PRODUCTS.some(product=>product.sku===sku)){alert("Este modelo ya no está disponible en el portal.");return false;}
  if(customerAvailability(sku)==='out'){alert('Este modelo está agotado.');return false;}
  const next=(cart[sku]||0)+q,available=availableOverride(sku);
  if(available!==undefined&&next>available){alert("Unidades disponibles de "+sku+": "+available);return false;}
@@ -1212,7 +1366,29 @@ setInterval(()=>{
 },60000);
 </script>
 <script src="./account.js?v=20261111-stock-privacy"></script>
-<script src="./master.js?v=20261111-karla-admin-session-fix"></script>
+<script src="./master.js?v=20261111-karla-live-bridge"></script>
+<script>
+(function(){
+const root=document.getElementById('lewarHero'), all=[...root.querySelectorAll('[data-hero]')],dots=document.getElementById('heroDots'),pause=document.getElementById('heroPause');
+let slides=[],index=0,paused=window.matchMedia('(prefers-reduced-motion: reduce)').matches,hover=false,focus=false,key='';
+function show(n){index=(n+slides.length)%slides.length;all.forEach(s=>s.hidden=s!==slides[index]);[...dots.children].forEach((b,i)=>b.setAttribute('aria-current',String(i===index)));}
+function refresh(){
+const next=all,nextKey=next.map(s=>s.dataset.hero).join(',');
+if(key===nextKey)return;const active=slides[index];slides=next;key=nextKey;dots.replaceChildren();slides.forEach((s,i)=>{const b=document.createElement('button');b.type='button';b.className='heroDot';b.setAttribute('aria-label','Mostrar banner '+(i+1));b.onclick=()=>show(i);dots.appendChild(b);});show(Math.max(0,slides.indexOf(active)));
+}
+function state(){pause.textContent=paused?'▶':'Ⅱ';pause.setAttribute('aria-label',paused?'Reanudar slideshow':'Pausar slideshow');pause.setAttribute('aria-pressed',String(paused));}
+root.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>show(index+Number(b.dataset.step)));
+pause.onclick=()=>{paused=!paused;state();};root.onmouseenter=()=>hover=true;root.onmouseleave=()=>hover=false;
+root.addEventListener('focusin',()=>focus=true);root.addEventListener('focusout',e=>focus=root.contains(e.relatedTarget));
+refresh();state();setInterval(()=>{refresh();if(!paused&&!hover&&!focus&&!document.hidden)show(index+1);},5000);
+})();
+</script>
 </body>
 </html>
+
+
+
+
+
+
 

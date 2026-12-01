@@ -1,0 +1,3 @@
+alter table public.lewar_b2b_product_edits add column if not exists volume_3_cents integer check (volume_3_cents > 0), add column if not exists volume_6_cents integer check (volume_6_cents > 0);
+comment on column public.lewar_b2b_product_edits.volume_3_cents is 'Unit sale price in cents for 3 to 5 units of the same SKU; Master Cost List Lewar 2027 column N.';
+comment on column public.lewar_b2b_product_edits.volume_6_cents is 'Unit sale price in cents for 6 or more units of the same SKU; Master Cost List Lewar 2027 column O.';

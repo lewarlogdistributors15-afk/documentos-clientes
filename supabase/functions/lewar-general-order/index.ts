@@ -1,0 +1,446 @@
+
+import { PDFDocument, StandardFonts, rgb } from "npm:pdf-lib@1.17.1";
+const URL=Deno.env.get("SUPABASE_URL")||"";
+const SERVICE=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
+const MAIL_KEY=Deno.env.get("SMTP2GO_API_KEY")||"";
+const ORIGIN="https://lewarlogdistributors15-afk.github.io";
+const ALLOWED_ORIGINS = new Set([ORIGIN, 'https://www.lewardistributors.com']);
+const RECIPIENT="ksola@lewardistributors.com";
+const INTERNAL_CC=["rolivencia@lewardistributors.com","vcruz@lewardistributors.com","jolivencia@lewardistributors.com","etorres@lewardistributors.com"];
+const AGING_ENDPOINT="https://wbahyotiggsjtqvqpjio.supabase.co/functions/v1/portal-order-aging-sync";
+const validEmail=value=>typeof value==="string"&&value.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+const staffNames=new Set(["ksola","rolivencia","etorres","vcruz","jolivencia"]);
+const SENDER="etorres@lewardistributors.com";
+const TAB="lewar_general_portal_orders";
+const DEMO_TAB="lewar_general_demo_orders";
+const DEMO_CUSTOMER_NAME="LEWAR · DEMO DE PEDIDOS";
+const DEMO_CUSTOMER_CODE="DEMO-ORDENES";
+const orderReference=(id,demo=false)=>(demo?"DEMO-":"LG-")+id.slice(0,8).toUpperCase();
+const USD = cents => new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(Number(cents)/100);
+const clean = value => String(value??"").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^\x20-\x7e]/g," ").trim();
+function json(v,status=200,origin=""){return Response.json(v,{status,headers:{"Cache-Control":"no-store","Vary":"Origin",...(ALLOWED_ORIGINS.has(origin)?{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST,OPTIONS","Access-Control-Allow-Headers":"content-type"}:{})}});}
+function err(text,status=400,origin=""){return json({ok:false,error:text},status,origin);}
+async function api(path, method="GET", body=undefined,prefer="") {
+ const headers={"apikey":SERVICE,"Authorization":"Bearer "+SERVICE,"Content-Type":"application/json"};
+ if(prefer) headers["Prefer"]=prefer;
+ const res=await fetch(URL+"/rest/v1/"+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(12000)});
+ if(!res.ok)throw Error("Database request failed ("+res.status+")");
+ if(res.status===204)return null;
+ return await res.json();
+}
+const query=(table,params)=>table+"?"+new URLSearchParams(params).toString();
+async function authorized(body){
+ if(typeof body.sessionToken!=="string"||!/^[A-Za-z0-9_-]{32,200}$/.test(body.sessionToken)||
+    typeof body.deviceId!=="string"||body.deviceId.length<20||body.deviceId.length>1000)return null;
+ const bootstrap=await api("rpc/portal_access_bootstrap","POST",{p_session_token:body.sessionToken,p_device_id:body.deviceId,p_customer_id:null});
+ if(!bootstrap?.ok || bootstrap.actor?.type!=="client")return null;
+ const id=bootstrap.actor.id;
+ const customers=await api(query("portal_client_customers",{id:"eq."+id,select:"id,name,client_code,active",limit:"1"}));
+ return customers?.[0]?.active?customers[0]:null;
+}
+async function staffFor(body){
+ if(typeof body?.sessionToken!=="string"||!/^[A-Za-z0-9_-]{32,200}$/.test(body.sessionToken)||
+ typeof body?.deviceId!=="string"||body.deviceId.length<20||body.deviceId.length>1000)return null;
+ const bootstrap=await api("rpc/portal_access_bootstrap","POST",{
+  p_session_token:body.sessionToken,p_device_id:body.deviceId,p_customer_id:null
+ });
+ if(!bootstrap?.ok||bootstrap.actor?.type!=="staff"||!bootstrap.actor.id)return null;
+ const staffRows=await api(query("portal_staff_users",{id:"eq."+bootstrap.actor.id,select:"id,username,active",limit:"1"}));
+ const user=staffRows?.[0];
+ if(!user?.active||!staffNames.has(user.username))return null;
+ const roles=await api(query("lewar_b2b_staff_access",{staff_id:"eq."+user.id,select:"portal_role",limit:"1"}));
+ const owned=await api(query("lewar_b2b_owner",{staff_id:"eq."+user.id,select:"staff_id",limit:"1"}));
+ if(!["admin","catalog"].includes(roles?.[0]?.portal_role)&&!owned?.length)return null;
+ return user;
+}
+async function syncAging(order){
+ const secret=await api("lewar_order_sync_secret?id=eq.true&select=sync_key&limit=1");
+ const key=secret?.[0]?.sync_key;
+ if(typeof key!=="string"||!/^[a-f0-9]{64}$/.test(key))throw Error("Sync configuration unavailable");
+ const payload={
+  id:order.id,requestKey:order.request_key,customerId:order.customer_id,
+  customerCode:order.customer_code||null,customerName:order.customer_name,
+  customerEmail:order.customer_email||null,lines:order.lines,totals:order.totals,
+  createdAt:order.created_at,notes:order.note
+ };
+ const response=await fetch(AGING_ENDPOINT,{method:"POST",
+  headers:{"Content-Type":"application/json","x-lewar-order-sync":key},
+  body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(18000)});
+ const result=await response.json().catch(()=>null);
+ if(!response.ok||!result?.ok)throw Error("Aging sync not accepted");
+ return result;
+}
+async function getOrder(id,customerId,table=TAB){
+ const list=await api(query(table,{id:"eq."+id,customer_id:"eq."+customerId,select:"*",limit:"1"}));
+ return list?.[0]||null;
+}
+async function computeLines(input){
+ const items=input?.items;
+ if(!Array.isArray(items)||items.length<1||items.length>30)throw Error("Selecciona de 1 a 30 equipos.");
+ const requested=new Map();
+ for(const row of items){
+  const sku=String(row?.sku??"").trim().toUpperCase();
+  const q=row?.quantity;
+  if(!/^[A-Z0-9][A-Z0-9._ /+()"'-]{0,79}$/.test(sku)||!Number.isSafeInteger(q)||q<1||q>99||requested.has(sku))
+   throw Error("Verifica los modelos y las cantidades.");
+  requested.set(sku,q);
+ }
+ const puertoRicoDay=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:"America/Puerto_Rico",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+ const today=puertoRicoDay.year+"-"+puertoRicoDay.month+"-"+puertoRicoDay.day;
+ const [snapshotRows,editRows,promoRows]=await Promise.all([
+  api(query("lewar_stock_snapshot",{id:"eq.1",select:"as_of,items,portal_sale_items",limit:"1"})),
+  api("lewar_b2b_product_edits?select=sku,sale_cents,volume_3_cents,volume_6_cents,available_qty&limit=1000"),
+  api(query("lewar_b2b_promo_offers",{valid_through:"gte."+today,select:"sku,price_cents,volume_cents,volume_min_qty",limit:"1000"}))
+ ]);
+ const snapshot=snapshotRows?.[0];
+ if(!snapshot||!snapshot.as_of||!Array.isArray(snapshot.items)||!Array.isArray(snapshot.portal_sale_items))
+  throw Error("Las existencias y precios oficiales no están disponibles.");
+ const stocks=new Map(snapshot.items.filter(x=>x?.portal===true).map(x=>[String(x.sku||"").trim().toUpperCase(),x]));
+ const prices=new Map(snapshot.portal_sale_items.map(x=>[String(x.sku||"").trim().toUpperCase(),x.cents]));
+ const changes=new Map((editRows||[]).map(x=>[String(x.sku||"").trim().toUpperCase(),x]));
+ const promos=new Map((promoRows||[]).map(x=>[String(x.sku||"").trim().toUpperCase(),x]));
+ const lines=[];
+ for(const [sku,quantity] of requested){
+  const s=stocks.get(sku),c=changes.get(sku);
+  if(!s||!Number.isSafeInteger(s.onHand))throw Error("El modelo "+sku+" no está autorizado para pedidos.");
+  const qty=Number.isSafeInteger(c?.available_qty)?c.available_qty:s.onHand;
+  if(qty<quantity)throw Error("La cantidad solicitada de "+sku+" requiere confirmación con Lewar. Ajusta la orden o contacta a nuestro equipo.");
+  const promo=promos.get(sku);
+  const promoAmount=promo&&quantity>=(promo.volume_min_qty||3)&&Number.isSafeInteger(promo.volume_cents)&&promo.volume_cents>0?promo.volume_cents:promo?.price_cents;
+  const tierAmount=quantity>=6?c?.volume_6_cents:quantity>=3?c?.volume_3_cents:c?.sale_cents;
+  const cents=Number.isSafeInteger(promoAmount)&&promoAmount>0?promoAmount:
+    Number.isSafeInteger(tierAmount)&&tierAmount>0?tierAmount:
+    Number.isSafeInteger(c?.sale_cents)&&c.sale_cents>0?c.sale_cents:prices.get(sku);
+  if(!Number.isSafeInteger(cents)||cents<=0||cents>100000000)throw Error("El precio del modelo "+sku+" está por confirmar.");
+  lines.push({sku,quantity,unit_cents:cents,total_cents:quantity*cents,stock_source:Number.isSafeInteger(c?.available_qty)?"portal":"sap"});
+ }
+ const subtotal=lines.reduce((a,b)=>a+b.total_cents,0);
+ const count=lines.reduce((a,b)=>a+b.quantity,0);
+ const discount=0; // No aplicar descuentos globales adicionales sin aprobación de Karla.
+ const ivu=Math.round((subtotal-discount)*115/1000);
+ return {lines,totals:{subtotal_cents:subtotal,discount_cents:discount,ivu_cents:ivu,total_cents:subtotal-discount+ivu,ivu_percent:11.5,stock_date:snapshot.as_of,unit_count:count}};
+}
+function b64(bytes){
+ let out="";for(let i=0;i<bytes.length;i+=32768)out+=String.fromCharCode(...bytes.slice(i,i+32768));
+ return btoa(out);
+}
+async function createPdf(order,demo=false){
+ const doc=await PDFDocument.create();
+ const font=await doc.embedFont(StandardFonts.Helvetica);
+ const bold=await doc.embedFont(StandardFonts.HelveticaBold);
+ const blue=rgb(.025,.39,.66),gold=rgb(.98,.72,.10),ink=rgb(.09,.16,.23),gray=rgb(.42,.48,.54),light=rgb(.94,.96,.975);
+ let logo=null;
+ try{
+  const res=await fetch(ORIGIN+"/documentos-clientes/expo-muebles/lewar-logo.png",{signal:AbortSignal.timeout(3000)});
+  if(res.ok)logo=await doc.embedPng(await res.arrayBuffer());
+ }catch{}
+ const date=new Intl.DateTimeFormat("en-US",{timeZone:"America/Puerto_Rico",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(order.created_at));
+ const ref=orderReference(order.id,demo);
+ const pages=[];let page,y;
+ function line(x1,y1,x2,y2,color=blue,weight=.65,dash=null){page.drawLine({start:{x:x1,y:y1},end:{x:x2,y:y2},color,thickness:weight,...(dash?{dashArray:dash}:{})});}
+ function txt(t,x,yy,size=9,weight=false,color=ink){page.drawText(clean(t).slice(0,180),{x,y:yy,size,font:weight?bold:font,color});}
+ function section(){
+  page=doc.addPage([612,792]);pages.push(page);
+  y=748;
+  txt("Lewar LogDistributors Inc.",38,y,12,true);
+  txt("Carr. 111 Km. 13.3 Hato Arriba",38,y-14,8);
+  txt("San Sebastian, Puerto Rico 00685",38,y-27,8);
+  txt("(787) 629 - 9715",38,y-40,8);
+  if(logo)page.drawImage(logo,{x:275,y:y-22,width:62,height:62});
+  page.drawRectangle({x:388,y:y+1,width:5,height:19,color:gold});
+  txt(demo?"ORDEN DE PRUEBA":"ORDEN DE PEDIDO",400,y+5,14,true);
+  txt(demo?"Demostracion del portal de Lewar":"Basada en formato AR Invoice de Lewar",390,y-17,8,false,gray);
+  txt(demo?"Uso exclusivo para demostracion":"No es una factura contabilizada",390,y-30,8,false,gray);
+  line(38,y-55,574,y-55,blue,.75,[2,3]);y-=76;
+ }
+ function cols(){
+  page.drawRectangle({x:38,y:y-3,width:536,height:23,color:light});
+  txt("Descripcion / Modelo",44,y+4,8,true);
+  txt("Cant.",305,y+4,8,true);
+  txt("UoM",350,y+4,8,true);
+  txt("Precio",404,y+4,8,true);
+  txt("Tax %",472,y+4,8,true);
+  txt("Total",530,y+4,8,true);y-=27;
+ }
+ function nextIf(height){if(y-height<94){section();cols();}}
+ function field(label,value,x,top,width=200){
+  txt(label,x,top,8,false,gray);
+  txt(value,x,top-16,9,true);
+  line(x,top-22,x+width,top-22,blue,.5,[2,3]);
+ }
+ section();
+ field("Numero de orden",ref,38,y,160);
+ field("Fecha documento",date,216,y,140);
+ field("Moneda","USD",374,y,90);
+ y-=55;
+ field("Cliente",order.customer_name,38,y,320);
+ field("Codigo cliente",order.customer_code||"Por confirmar",387,y,185);
+ y-=52;
+ field("Referencia de cliente","Solicitud desde Portal General",38,y,320);
+ field("Terminos de pago","Por confirmar",387,y,185);
+ y-=51;
+ field("Direccion de entrega","Pendiente de confirmacion",38,y,535);
+ y-=54;
+ cols();
+ for(let i=0;i<order.lines.length;i++){
+  const l=order.lines[i];
+  nextIf(54);
+  txt(String(i+1).padStart(3,"0"),44,y-3,8,false,gray);
+  txt(l.sku,68,y-3,10,true);
+  txt(String(l.quantity),311,y-3,9);
+  txt("EA",350,y-3,9);
+  txt(USD(l.unit_cents),402,y-3,9);
+  txt("11.500",473,y-3,8);
+  txt(USD(l.total_cents),527,y-3,9);
+  txt("Modelo "+l.sku+"  |  Series: pendientes de facturacion",68,y-18,7,false,gray);
+  line(38,y-25,574,y-25,light,.65);
+  y-=43;
+ }
+ nextIf(185);
+ y-=18;line(38,y,574,y,blue,2);y-=23;
+ txt("Tax Details",40,y,10,true);
+ txt("Invoice-style Order Summary",345,y,10,true);
+ y-=27;
+ txt("Tax Code",40,y,8,true);
+ txt("Tax %",151,y,8,true);
+ txt("Taxable Net",221,y,8,true);
+ txt("Tax",309,y,8,true);
+ txt("Subtotal",399,y,9);
+ txt(USD(order.totals.subtotal_cents),511,y,9,true);
+ y-=22;
+ txt("IVU",40,y,9);
+ txt("11.500",151,y,9);
+ txt(USD(order.totals.subtotal_cents-order.totals.discount_cents),221,y,9);
+ txt(USD(order.totals.ivu_cents),309,y,9);
+ txt("Descuento",399,y,9);
+ txt("-"+USD(order.totals.discount_cents),511,y,9,true);y-=22;
+ txt("IVU 11.5%",399,y,9);
+ txt(USD(order.totals.ivu_cents),511,y,9,true);y-=28;
+ line(389,y+12,574,y+12,blue,1);
+ page.drawRectangle({x:390,y:y-14,width:4,height:25,color:gold});
+ txt("TOTAL",404,y,13,true);
+ txt(USD(order.totals.total_cents),496,y,12,true);y-=53;
+ txt("Comentarios:",40,y,9,true);
+ y-=15;
+ const note=clean(order.note)||"Sin comentarios.";
+ for(let pos=0;pos<note.length&&pos<450;pos+=93){nextIf(18);txt(note.slice(pos,pos+93),40,y,8);y-=14;}
+ for(const pg of pages){
+  pg.drawRectangle({x:38,y:43,width:536,height:38,color:light});
+  pg.drawText(demo?"SIMULACION - Orden de prueba para demostrar el portal.":"ORDEN RECIBIDA - Pendiente de validacion, inventario y conversion posterior a AR Invoice.",{x:44,y:61,size:7,font:bold,color:ink});
+  pg.drawText(demo?"Uso demostrativo. Sin despacho ni facturacion.":"No sustituye la factura AR ni constituye prueba de pago.",{x:44,y:49,size:7,font,color:gray});
+  pg.drawText("Ref. "+ref,{x:460,y:31,size:8,font:bold,color:ink});
+ }
+ doc.setTitle((demo?"Orden de prueba Lewar ":"Orden de Pedido Lewar ")+ref);
+ doc.setAuthor("Lewar LogDistributors");
+ return new Uint8Array(await doc.save());
+}
+async function smtpDelivery({to,cc=[],subject,text,attachment}){
+ if(!MAIL_KEY)throw Error("SMTP2GO_API_KEY no configurada.");
+ const payload={
+  sender:SENDER,to,subject,text_body:text,
+  ...(cc.length?{cc}:{}),
+  attachments:[{filename:attachment.filename,fileblob:b64(attachment.bytes),mimetype:"application/pdf"}]
+ };
+ const res=await fetch("https://api.smtp2go.com/v3/email/send",{
+  method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json","X-Smtp2go-Api-Key":MAIL_KEY},
+  body:JSON.stringify(payload),signal:AbortSignal.timeout(20000),redirect:"error"
+ });
+ const data=await res.json().catch(()=>null);
+ if(!res.ok||Number(data?.data?.failed||0)>0||!Number(data?.data?.succeeded||0))
+  throw Error("Proveedor de correo no confirmo la entrega ("+res.status+").");
+ return String(data?.data?.email_id||data?.data?.request_id||"smtp2go-accepted").slice(0,200);
+}
+async function sendEmail(order,pdf){
+ const ref="LG-"+order.id.slice(0,8).toUpperCase();
+ const body=[
+ "NUEVA SOLICITUD DE PEDIDO | Portal General Lewar",
+ "Orden: "+ref,
+ "Cliente: "+order.customer_name,
+ "Codigo cliente: "+(order.customer_code||"Pendiente de vincular"),
+ "Fecha: "+order.created_at,
+ "Corte de inventario: "+order.totals.stock_date,
+ "",
+ ...order.lines.map(l=>l.quantity+" x "+l.sku+" - "+USD(l.unit_cents)+" unidad - "+USD(l.total_cents)),
+ "",
+ "Subtotal: "+USD(order.totals.subtotal_cents),
+ "Descuento: -"+USD(order.totals.discount_cents),
+ "IVU estimado: "+USD(order.totals.ivu_cents),
+ "TOTAL ESTIMADO: "+USD(order.totals.total_cents),
+ "Notas del cliente: "+(order.note||"Sin notas"),
+ "",
+ "ORDEN REGISTRADA PARA SEGUIMIENTO DE AGING: PENDIENTE DE FACTURAR.",
+ "No es AR Invoice y no aumenta el balance ni los dias de vencimiento.",
+ "Validar existencias, impuestos y condiciones antes de facturar."
+ ].join("\n");
+ return smtpDelivery({
+  to:[RECIPIENT],cc:INTERNAL_CC,
+  subject:"Nueva orden "+ref+" | "+order.customer_name,
+  text:body,attachment:{filename:ref+"-pedido.pdf",bytes:pdf}
+ });
+}
+async function sendClientConfirmation(order,pdf){
+ if(!validEmail(order.customer_email))return {skipped:true};
+ const ref="LG-"+order.id.slice(0,8).toUpperCase();
+ const text=[
+  "Hemos recibido su solicitud de pedido en Lewar LogDistributors.",
+  "",
+  "Referencia: "+ref,
+  "Cliente: "+order.customer_name,
+  "Total estimado: "+USD(order.totals.total_cents),
+  "Articulos: "+order.lines.map(l=>l.quantity+" x "+l.sku).join(", "),
+  "",
+  "Se adjunta su solicitud en PDF. Este documento no es una factura AR.",
+  "La disponibilidad, el impuesto aplicable y el total final estan sujetos a validacion.",
+  "Nuestro equipo confirmara el pedido antes de facturarlo.",
+  "",
+  "Lewar LogDistributors"
+ ].join("\n");
+ const id=await smtpDelivery({
+  to:[order.customer_email],
+  subject:"Confirmacion de pedido "+ref+" | Lewar LogDistributors",
+  text,attachment:{filename:ref+"-confirmacion.pdf",bytes:pdf}
+ });
+ return {skipped:false,reference:id};
+}
+async function pdfAnswer(order,origin,demo=false){
+ const pdf=await createPdf(order,demo);
+ return json({ok:true,reference:orderReference(order.id,demo),pdfBase64:b64(pdf)},200,origin);
+}
+async function demoReceipt(order,origin,alreadyExists=false){
+ const pdf=await createPdf(order,true);
+ return json({
+  ok:true,saved:true,demo:true,id:order.id,reference:orderReference(order.id,true),
+  totalCents:order.totals.total_cents,emailStatus:"demo",clientEmailStatus:"demo",
+  agingSyncStatus:"demo",alreadyExists,pdfBase64:b64(pdf)
+ },alreadyExists?200:201,origin);
+}
+Deno.serve(async req=>{
+ const origin=req.headers.get("Origin")||"";
+ if(origin&&!ALLOWED_ORIGINS.has(origin))return err("Origen no permitido.",403,origin);
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":ALLOWED_ORIGINS.has(origin)?origin:"","Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type","Cache-Control":"no-store"}});
+ if(req.method!=="POST")return err("Metodo no permitido.",405,origin);
+ try{
+  const raw=await req.text();
+  if(raw.length>12000)return err("Solicitud demasiado grande.",413,origin);
+  let body;
+  try{body=JSON.parse(raw)}catch{return err("Solicitud invalida.",400,origin);}
+  if(body.action==="staffList"||body.action==="staffPdf"){
+   const staff=await staffFor(body);
+   if(!staff)return err("Acceso de personal autorizado requerido.",403,origin);
+   if(body.action==="staffList"){
+    const records=await api(query(TAB,{select:"id,customer_name,customer_code,created_at,totals,email_status,client_email_status,aging_sync_status,customer_email",order:"created_at.desc",limit:"100"}));
+    return json({ok:true,orders:records.map(row=>({
+     id:row.id,reference:"LG-"+row.id.slice(0,8).toUpperCase(),
+     customerName:row.customer_name,customerCode:row.customer_code||"",
+     totalCents:row.totals.total_cents,createdAt:row.created_at,
+     emailStatus:row.email_status,clientEmailStatus:row.client_email_status,
+     agingSyncStatus:row.aging_sync_status,hasClientEmail:!!row.customer_email
+    }))},200,origin);
+   }
+   if(typeof body.orderId!=="string"||!/^[a-f0-9-]{36}$/i.test(body.orderId))
+    return err("Referencia no valida.",400,origin);
+   const rows=await api(query(TAB,{id:"eq."+body.orderId,select:"*",limit:"1"}));
+   return rows?.[0]?await pdfAnswer(rows[0],origin):err("Orden no encontrada.",404,origin);
+  }
+  const customer=await authorized(body);
+  if(!customer)return err("Debes iniciar sesion como cliente autorizado.",401,origin);
+  const demo=customer.client_code===DEMO_CUSTOMER_CODE&&customer.name===DEMO_CUSTOMER_NAME;
+  const table=demo?DEMO_TAB:TAB;
+  if(body.action==="list"){
+   const select=demo?"id,created_at,totals":"id,created_at,totals,email_status";
+   const rows=await api(query(table,{customer_id:"eq."+customer.id,select,order:"created_at.desc",limit:"100"}));
+   return json({ok:true,orders:rows.map(r=>({
+    id:r.id,reference:orderReference(r.id,demo),createdAt:r.created_at,
+    totalCents:r.totals.total_cents,emailStatus:demo?"demo":r.email_status
+   }))},200,origin);
+  }
+  if(body.action==="pdf"){
+   if(typeof body.orderId!=="string"||!/^[0-9a-f-]{36}$/i.test(body.orderId))return err("Referencia no valida.",400,origin);
+   const row=await getOrder(body.orderId,customer.id,table);
+   return row?await pdfAnswer(row,origin,demo):err("Orden no encontrada.",404,origin);
+  }
+  if(body.action!=="create")return err("Accion no valida.",400,origin);
+  const requestKey=body.requestKey;
+  if(typeof requestKey!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey))
+   return err("La solicitud necesita una referencia valida.",400,origin);
+  const existing=await api(query(table,{request_key:"eq."+requestKey,select:"*",limit:"1"}));
+  if(existing?.length){
+   if(existing[0].customer_id!==customer.id)return err("Acceso denegado.",403,origin);
+   const row=existing[0];
+   if(demo)return await demoReceipt(row,origin,true);
+   return json({ok:true,saved:true,id:row.id,reference:"LG-"+row.id.slice(0,8).toUpperCase(),totalCents:row.totals.total_cents,emailStatus:row.email_status,alreadyExists:true},200,origin);
+  }
+  const recent=await api(query(table,{customer_id:"eq."+customer.id,created_at:"gte."+new Date(Date.now()-10*60*1000).toISOString(),select:"id",limit:"5"}));
+  if(recent.length>=5)return err("Demasiadas solicitudes recientes. Contacta a Lewar para continuar.",429,origin);
+  let computed;
+  try{computed=await computeLines(body)}catch(e){return err(e.message||"Revisa la orden.",422,origin);}
+  const notes=String(body.note||"").trim().slice(0,800);
+  const record={
+   request_key:requestKey,customer_id:customer.id,customer_name:customer.name,
+   customer_code:customer.client_code||null,lines:computed.lines,totals:computed.totals,note:notes
+  };
+  let confirmedEmail=null;
+  if(!demo){
+   const custom=await api(query("lewar_b2b_customer_edits",{customer_id:"eq."+customer.id,select:"contact_email",limit:"1"})).catch(()=>[]);
+   const supplied=typeof body.customerConfirmationEmail==="string"?body.customerConfirmationEmail.trim().toLowerCase():"";
+   if(supplied&&!validEmail(supplied))return err("Revisa el correo de confirmacion.",422,origin);
+   const savedEmail=custom?.[0]?.contact_email?.trim().toLowerCase()||"";
+   confirmedEmail=supplied||(validEmail(savedEmail)?savedEmail:null);
+   Object.assign(record,{
+    customer_email:confirmedEmail,recipient_email:RECIPIENT,email_status:"pending",
+    client_email_status:confirmedEmail?"pending":"not_requested",
+    email_recipients:[RECIPIENT,...INTERNAL_CC,...(confirmedEmail?[confirmedEmail]:[])],
+    aging_sync_status:"pending"
+   });
+  }
+  let rows,wasInserted=true;
+  try{rows=await api(table,"POST",record,"return=representation");}
+  catch(e){
+   const maybe=await api(query(table,{request_key:"eq."+requestKey,select:"*",limit:"1"}));
+   if(maybe.length&&maybe[0].customer_id===customer.id){rows=maybe;wasInserted=false;}
+   else throw e;
+  }
+  const row=rows?.[0];
+  if(!row)return err("No fue posible registrar la solicitud.",503,origin);
+  if(demo)return await demoReceipt(row,origin,!wasInserted);
+  if(!wasInserted)return json({ok:true,saved:true,id:row.id,
+   reference:"LG-"+row.id.slice(0,8).toUpperCase(),
+   totalCents:row.totals.total_cents,emailStatus:row.email_status,
+   clientEmailStatus:row.client_email_status,agingSyncStatus:row.aging_sync_status,
+   alreadyExists:true},200,origin);
+  const pdf=await createPdf(row);
+  const results=await Promise.allSettled([
+   syncAging(row),
+   sendEmail(row,pdf),
+   confirmedEmail?sendClientConfirmation(row,pdf):Promise.resolve({skipped:true})
+  ]);
+  let agingSyncStatus="failed",emailStatus="failed",
+      clientEmailStatus=confirmedEmail?"failed":"not_requested";
+  let agingError=null,emailError=null;
+  if(results[0].status==="fulfilled"){
+   agingSyncStatus="synced";
+  }else agingError=String(results[0].reason?.message||results[0].reason).slice(0,300);
+  if(results[1].status==="fulfilled")emailStatus="sent";
+  else emailError=String(results[1].reason?.message||results[1].reason).slice(0,300);
+  if(confirmedEmail&&results[2].status==="fulfilled")clientEmailStatus="sent";
+  const statusPatch={
+   aging_sync_status:agingSyncStatus,
+   aging_synced_at:agingSyncStatus==="synced"?new Date().toISOString():null,
+   email_status:emailStatus,
+   sent_at:emailStatus==="sent"?new Date().toISOString():null,
+   provider_reference:results[1].status==="fulfilled"?results[1].value:null,
+   email_error:emailError,client_email_status:clientEmailStatus
+  };
+  await api(query(TAB,{id:"eq."+row.id}),"PATCH",statusPatch,"return=minimal").catch(err=>{
+   console.error("order status update failed",String(err?.message||err));
+  });
+  return json({ok:true,saved:true,id:row.id,
+   reference:"LG-"+row.id.slice(0,8).toUpperCase(),
+   totalCents:computed.totals.total_cents,emailStatus,emailError,
+   clientEmailStatus,agingSyncStatus,agingError,pdfBase64:b64(pdf)},201,origin);
+ }catch(e){
+  console.error("lewar-general-order",String(e?.message||e));
+  return err("No se pudo completar la operacion. Vuelve a intentarlo con la misma solicitud.",503,origin);
+ }
+});
+

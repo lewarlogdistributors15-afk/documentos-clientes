@@ -109,8 +109,8 @@ export function makeStockHandler({url, serviceKey, request = fetch}) {
           return {sku:item.sku,status:quantity===0?'out':quantity<5?'low':'available'};
         });
         data.schema=3;
-        data.productEdits=(data.productEdits||[]).map(({sku,sale_cents,photo_url})=>({
-          sku,sale_cents,photo_url
+        data.productEdits=(data.productEdits||[]).map(({sku,sale_cents,volume_3_cents,volume_6_cents,photo_url})=>({
+          sku,sale_cents,volume_3_cents,volume_6_cents,photo_url
         }));
       }
       return json(data);
@@ -119,3 +119,4 @@ export function makeStockHandler({url, serviceKey, request = fetch}) {
     }
   };
 }
+
