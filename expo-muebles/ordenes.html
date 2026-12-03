@@ -1,1 +1,38 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url=./"><title>Expo Muebles | Lewar LogDistributors</title><script>location.replace('./');</script></head><body><p>Abriendo catálogo… <a href="./">Continuar</a></p></body></html>
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+  <meta name="theme-color" content="#080808">
+  <title>Expomuebles desactivado | Lewar</title>
+  <style>
+    :root{font:16px Arial,sans-serif;color:#202a35;background:#f4f6f8}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
+    main{width:100%;max-width:560px;text-align:center;background:#fff;border:1px solid #dfe4e8;border-radius:16px;padding:40px 24px}
+    img{width:140px;height:110px;object-fit:contain}
+    .label{font-size:14px;font-weight:700;letter-spacing:.1em;color:#68727d}
+    h1{font-size:clamp(28px,6vw,36px);margin:18px 0 14px}
+    p{font-size:18px;line-height:1.6;margin:0}
+  </style>
+</head>
+<body>
+  <main data-expo-disabled="2026-12-03">
+    <img src="./lewar-logo.png" alt="Lewar LogDistributors">
+    <div class="label">EXPO MUEBLES</div>
+    <h1>Portal desactivado</h1>
+    <p>El acceso a esta página está deshabilitado.<br>No se aceptan pedidos por este portal.</p>
+  </main>
+  <script>
+    try {
+      ['lewar-pin','lewar-session','lewar-edit-order'].forEach(key=>sessionStorage.removeItem(key));
+    } catch {}
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})
+        .then(registration=>registration.update())
+        .catch(()=>{});
+    }
+  </script>
+</body>
+</html>

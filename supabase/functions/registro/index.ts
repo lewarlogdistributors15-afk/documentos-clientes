@@ -39,10 +39,15 @@ function sanitizeOrder(input: any) {
   };
 }
 
+
+const EXPO_MUEBLES_DISABLED = true;
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: cors(req) });
   }
+  if (EXPO_MUEBLES_DISABLED) return json(req, {"disabled":true,"code":"EXPO_MUEBLES_DISABLED","error":"El portal de Expomuebles está desactivado. No se aceptan pedidos ni accesos por este portal."}, 410);
+
 
   const origin = req.headers.get("origin") || "";
   if (origin && !ALLOWED_ORIGINS.has(origin)) {
