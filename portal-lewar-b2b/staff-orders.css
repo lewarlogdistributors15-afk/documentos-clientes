@@ -1,0 +1,9 @@
+.staffOrderBar{margin:0 0 20px;padding:18px;border:1px solid #c5dbee;border-radius:10px;background:#edf6ff;color:#123b67}
+.staffOrderBar[hidden]{display:none}
+.staffOrderBar h2{font-size:19px;margin:0 0 6px}
+.staffOrderBar p{font-size:14px;line-height:1.5;margin:6px 0}
+.staffOrderFields{display:grid;grid-template-columns:minmax(180px,1fr) minmax(220px,2fr);gap:12px;margin:14px 0 8px}
+.staffOrderFields label{font-size:14px;font-weight:700;display:grid;gap:7px;min-width:0}
+.staffOrderFields input,.staffOrderFields select{width:100%;min-width:0;min-height:44px;border:1px solid #adc7df;border-radius:7px;padding:10px;background:#fff;color:#183d65;font-size:16px}
+.staffOrderBar .staffOrderSelected{font-weight:700}
+@media(max-width:700px){.staffOrderFields{grid-template-columns:1fr}.staffOrderBar{padding:15px}}

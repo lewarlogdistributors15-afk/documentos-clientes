@@ -10,6 +10,16 @@
     return;
   }
   const URL = 'https://aznoakixjklsxuwuyshw.supabase.co';
+  // The custom domain also serves an existing HTML copy with these shared scripts.
+  const staffOrdersReady=new Promise(resolve=>{
+    if(window.LewarStaffOrders||!document.currentScript?.src){resolve();return;}
+    const script=document.createElement('script');
+    script.src=new window.URL('./staff-orders.js?v=20261208-1',document.currentScript.src).href;
+    script.onload=script.onerror=()=>resolve();
+    const style=document.createElement('link');style.rel='stylesheet';
+    style.href=new window.URL('./staff-orders.css?v=20261208-1',document.currentScript.src).href;
+    document.head.appendChild(style);document.head.appendChild(script);
+  });
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF6bm9ha2l4amtsc3h1d3V5c2h3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA3OTgxNjIsImV4cCI6MjEwNjM3NDE2Mn0.yFIUmArDTliai9JhLtVtxGdGU5Y6U6bVZGYzJEFHe14';
   const SESSION = 'lewar-client-session-v1', DEVICE = 'lewar-client-device-v1';
   const el = id => document.getElementById(id);
@@ -28,7 +38,7 @@
   }
   let token=get(SESSION)||'', data=null, pending=false, customerId=null, generation=0, actorType=null;
   function saveToken(value) {token=value;try{sessionStorage.setItem(SESSION,value);localStorage.removeItem(SESSION)}catch{}}
-  function clearToken() {actorType=null;hasLoadedStock=false;window.setPortalStock?.(null);token='';data=null;customerId=null;generation++;try{sessionStorage.removeItem(SESSION);localStorage.removeItem(SESSION)}catch{}document.cookie=encodeURIComponent(SESSION)+'=; Path=/; Max-Age=0; SameSite=Lax; Secure';}
+  function clearToken() {window.LewarStaffOrders?.reset();actorType=null;hasLoadedStock=false;window.setPortalStock?.(null);token='';data=null;customerId=null;generation++;try{sessionStorage.removeItem(SESSION);localStorage.removeItem(SESSION)}catch{}document.cookie=encodeURIComponent(SESSION)+'=; Path=/; Max-Age=0; SameSite=Lax; Secure';}
   function status(text,error=false) {el('accountStatus').textContent=text;el('accountStatus').classList.toggle('accountError',error);}
   function clearFigures() {for(const id of ['accountBalance','accountOverdue','accountPayments','accountAging'])el(id).textContent='—';el('accountInvoices').innerHTML='';el('accountPaymentRows').innerHTML='';el('accountCustomer').textContent='';el('accountTables').hidden=true;el('accountStats').hidden=true;el('accountPrint').disabled=true;}
   async function rpc(name,body) {
@@ -43,6 +53,7 @@
     try {
       const value=await rpc('portal_access_login',{p_pin:pin,p_device_id:device(),p_device_info:{browser:navigator.userAgent,platform:navigator.platform,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone}});
       saveToken(value.sessionToken);actorType=value.actor?.type||'client';input.value='';generation++;customerId=null;
+      await staffOrdersReady;
       window.enterAccountPortal(value.actor?.name || 'Mi cuenta');await window.LewarMaintenance?.apply();refreshStock();
       el('portalPinStatus').textContent='';
     } catch(e) {el('portalPinStatus').textContent=e.message;status(e.message,true)}
@@ -224,3 +235,4 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshMaintenance();});
 
 })();
+

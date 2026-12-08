@@ -29,14 +29,38 @@ async function api(path, method="GET", body=undefined,prefer="") {
  return await res.json();
 }
 const query=(table,params)=>table+"?"+new URLSearchParams(params).toString();
-async function authorized(body){
+async function orderBootstrap(body){
  if(typeof body.sessionToken!=="string"||!/^[A-Za-z0-9_-]{32,200}$/.test(body.sessionToken)||
     typeof body.deviceId!=="string"||body.deviceId.length<20||body.deviceId.length>1000)return null;
  const bootstrap=await api("rpc/portal_access_bootstrap","POST",{p_session_token:body.sessionToken,p_device_id:body.deviceId,p_customer_id:null});
- if(!bootstrap?.ok || bootstrap.actor?.type!=="client")return null;
- const id=bootstrap.actor.id;
+ return bootstrap?.ok?bootstrap:null;
+}
+async function orderingStaff(bootstrap){
+ if(bootstrap?.actor?.type!=="staff"||!bootstrap.actor.id)return null;
+ const rows=await api(query("portal_staff_users",{id:"eq."+bootstrap.actor.id,select:"id,username,display_name,role,active,can_create_orders",limit:"1"}));
+ const staff=rows?.[0];
+ const allowedRoles={ksola:"admin",ldonate:"seller"};
+ if(!staff?.active||staff.can_create_orders!==true||
+    !Object.hasOwn(allowedRoles,staff.username)||allowedRoles[staff.username]!==staff.role)return null;
+ return staff;
+}
+function orderCustomers(bootstrap){
+ return (Array.isArray(bootstrap?.customers)?bootstrap.customers:[]).filter(c=>
+  c?.id&&c.name&&c.clientCode!==DEMO_CUSTOMER_CODE&&c.name!==DEMO_CUSTOMER_NAME);
+}
+async function authorized(body){
+ const bootstrap=await orderBootstrap(body);
+ if(!bootstrap)return null;
+ let id=bootstrap.actor?.id,staff=null;
+ if(bootstrap.actor?.type==="staff"){
+  staff=await orderingStaff(bootstrap);
+  if(!staff||typeof body.customerId!=="string"||!/^[a-f0-9-]{36}$/i.test(body.customerId)||
+     !orderCustomers(bootstrap).some(c=>c.id===body.customerId))return null;
+  id=body.customerId;
+ }else if(bootstrap.actor?.type!=="client")return null;
  const customers=await api(query("portal_client_customers",{id:"eq."+id,select:"id,name,client_code,active",limit:"1"}));
- return customers?.[0]?.active?customers[0]:null;
+ const customer=customers?.[0];
+ return customer?.active?{...customer,orderingStaff:staff}:null;
 }
 async function staffFor(body){
  if(typeof body?.sessionToken!=="string"||!/^[A-Za-z0-9_-]{32,200}$/.test(body.sessionToken)||
@@ -179,7 +203,7 @@ async function createPdf(order,demo=false){
  field("Cliente",order.customer_name,38,y,320);
  field("Codigo cliente",order.customer_code||"Por confirmar",387,y,185);
  y-=52;
- field("Referencia de cliente","Solicitud desde Portal General",38,y,320);
+ field("Referencia de cliente",order.totals.created_by_staff?"Preparada por "+order.totals.created_by_staff.name:"Solicitud desde Portal General",38,y,320);
  field("Terminos de pago","Por confirmar",387,y,185);
  y-=51;
  field("Direccion de entrega","Pendiente de confirmacion",38,y,535);
@@ -260,6 +284,7 @@ async function sendEmail(order,pdf){
  "Orden: "+ref,
  "Cliente: "+order.customer_name,
  "Codigo cliente: "+(order.customer_code||"Pendiente de vincular"),
+ "Preparada por: "+(order.totals.created_by_staff?.name||"Cliente desde su cuenta"),
  "Fecha: "+order.created_at,
  "Corte de inventario: "+order.totals.stock_date,
  "",
@@ -327,6 +352,17 @@ Deno.serve(async req=>{
   if(raw.length>12000)return err("Solicitud demasiado grande.",413,origin);
   let body;
   try{body=JSON.parse(raw)}catch{return err("Solicitud invalida.",400,origin);}
+  if(!body||typeof body!=="object"||Array.isArray(body))return err("Solicitud invalida.",400,origin);
+  if(body.action==="orderContext"){
+   const bootstrap=await orderBootstrap(body);
+   if(!bootstrap)return err("Debes iniciar sesion con tu PIN autorizado.",401,origin);
+   const staff=await orderingStaff(bootstrap);
+   return json({ok:true,actorType:bootstrap.actor?.type,
+    canCreateForCustomers:!!staff,
+    staff:staff?{id:staff.id,name:staff.display_name}:null,
+    customers:staff?orderCustomers(bootstrap).map(c=>({id:c.id,name:c.name,clientCode:c.clientCode||""})):[]
+   },200,origin);
+  }
   if(body.action==="staffList"||body.action==="staffPdf"){
    const staff=await staffFor(body);
    if(!staff)return err("Acceso de personal autorizado requerido.",403,origin);
@@ -382,6 +418,10 @@ Deno.serve(async req=>{
    request_key:requestKey,customer_id:customer.id,customer_name:customer.name,
    customer_code:customer.client_code||null,lines:computed.lines,totals:computed.totals,note:notes
   };
+  if(customer.orderingStaff){
+   const staff=customer.orderingStaff;
+   record.totals={...record.totals,created_by_staff:{id:staff.id,username:staff.username,name:staff.display_name}};
+  }
   let confirmedEmail=null;
   if(!demo){
    const custom=await api(query("lewar_b2b_customer_edits",{customer_id:"eq."+customer.id,select:"contact_email",limit:"1"})).catch(()=>[]);
@@ -446,5 +486,6 @@ Deno.serve(async req=>{
   return err("No se pudo completar la operacion. Vuelve a intentarlo con la misma solicitud.",503,origin);
  }
 });
+
 
 

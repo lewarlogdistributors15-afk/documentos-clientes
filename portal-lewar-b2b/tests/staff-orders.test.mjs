@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+
+const source=await readFile(new URL('../staff-orders.js',import.meta.url),'utf8');
+const staffContext={ok:true,actorType:'staff',canCreateForCustomers:true,staff:{id:'staff-one',name:'Karla Solá'},customers:[{id:'one',name:'Cliente Uno',clientCode:'01'},{id:'two',name:'Cliente Dos',clientCode:'02'}]};
+function setup(reply=()=>Promise.resolve(structuredClone(staffContext))){
+  const nodes=new Map(),storage=new Map(),alerts=[],requests=[],confirmations=[];
+  const element=()=>({value:'',textContent:'',hidden:false,disabled:false,checked:false,children:[],events:{},appendChild(node){this.children.push(node)},replaceChildren(...children){this.children=children;this.value=''},insertBefore(){},addEventListener(name,fn){this.events[name]=fn}});
+  const document={createElement:element,getElementById(id){if(!nodes.has(id))nodes.set(id,element());return nodes.get(id)},querySelector:element};
+  const context=vm.createContext({document,localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
+    cart:{},orders:[],ALL_PRODUCTS:[{sku:'NTW4519JW'}],currentKey:'connected',lewarOrderSending:false,
+    lewarOrderSession:()=>({sessionToken:'test-token'}),lewarOrderApi:async(action,payload)=>{
+      if(action==='list')return {orders:[]};
+      if(action==='create'){requests.push(payload);return {saved:true,id:'saved-order',reference:'LG-TEST',totalCents:44600,emailStatus:'sent',agingSyncStatus:'synced'};}
+      return reply(action);
+    },addQuantity:()=>true,
+    sessionStorage:{getItem:key=>storage.get('session:'+key)||null,setItem:(key,value)=>storage.set('session:'+key,value),removeItem:key=>storage.delete('session:'+key)},
+    crypto:{randomUUID:()=> '55555555-5555-4555-8555-555555555555'},CLIENTS:{connected:{name:'Personal Lewar'}},
+    calculateOrderTotals:()=>({subtotal:400,discount:0,ivu:46,total:446}),money:amount=>'$'+amount,
+    confirm:message=>{confirmations.push(message);return true;},showView(){},
+    updateCartBubble(){},renderCart(){},renderOrders(){},refreshServerOrders(){},alert:message=>alerts.push(message)});
+  context.window=context;
+  vm.runInContext(source,context);
+  context.saveCart=()=>context.localStorage.setItem(context.window.LewarStaffOrders.cartKey(),JSON.stringify(context.cart));
+  const choose=id=>{nodes.get('staffOrderCustomer').value=id;nodes.get('staffOrderCustomer').events.change()};
+  return {context,api:context.window.LewarStaffOrders,nodes,storage,alerts,requests,confirmations,choose};
+}
+test('staff must select a client before adding or sending products',async()=>{
+  const app=setup();await app.api.ensure();
+  assert.equal(app.nodes.get('sendOrderButton').disabled,true);
+  assert.equal(app.api.canAdd(),false);
+  await assert.rejects(app.api.fields('create'),/Selecciona el cliente/);
+  app.choose('one');
+  assert.equal((await app.api.fields('create')).customerId,'one');
+  assert.equal(app.nodes.get('sendOrderButton').disabled,false);
+  assert.equal(app.api.canAdd(),true);
+});
+test('changing customers keeps separate carts and clears notes and email',async()=>{
+  const app=setup();await app.api.ensure();app.choose('one');
+  app.context.cart={NTW4519JW:3};app.context.saveCart();
+  app.nodes.get('orderNotes').value='Nota del primer cliente';
+  app.nodes.get('customerConfirmationEmail').value='uno@example.test';
+  app.choose('two');
+  assert.equal(Object.keys(app.context.cart).length,0);
+  assert.equal(app.nodes.get('orderNotes').value,'');
+  assert.equal(app.nodes.get('customerConfirmationEmail').value,'');
+  app.context.cart={NTW4519JW:6};app.context.saveCart();app.choose('one');
+  assert.equal(app.context.cart.NTW4519JW,3);
+  app.choose('two');assert.equal(app.context.cart.NTW4519JW,6);
+});
+test('the customer cannot change while an order is being sent',async()=>{
+  const app=setup();await app.api.ensure();app.choose('one');app.api.setBusy(true);app.choose('two');
+  assert.equal((await app.api.fields('create')).customerId,'one');
+  assert.equal(app.nodes.get('staffOrderCustomer').value,'one');
+  assert.equal(app.nodes.get('staffOrderCustomer').disabled,true);
+});
+test('ordinary clients keep their own cart and do not see staff selection',async()=>{
+  const app=setup(()=>Promise.resolve({ok:true,actorType:'client',canCreateForCustomers:false,customers:[]}));
+  app.storage.set('lewarCart',JSON.stringify({NTW4519JW:2}));await app.api.ensure();
+  assert.equal(app.api.cartKey(),'lewarCart');assert.equal(app.context.cart.NTW4519JW,2);
+  assert.equal(Object.keys(await app.api.fields('create')).length,0);
+  assert.equal(app.nodes.get('sendOrderButton').disabled,false);
+});
+test('logout discards delayed authorization responses',async()=>{
+  let resolve;const deferred=new Promise(done=>{resolve=done});const app=setup(()=>deferred);
+  const loading=app.api.ensure();app.api.reset();resolve(staffContext);
+  await assert.rejects(loading,/sesión cambió/);
+  assert.equal(app.nodes.get('sendOrderButton').disabled,true);
+  assert.equal(app.api.customerName(),'');
+});
+test('searching the list preserves the current customer',async()=>{
+  const app=setup();await app.api.ensure();app.choose('one');
+  app.nodes.get('staffOrderSearch').value='Dos';app.nodes.get('staffOrderSearch').events.input();
+  assert.equal(app.nodes.get('staffOrderCustomer').value,'one');
+  assert.equal((await app.api.fields('list')).customerId,'one');
+});
+test('custom-domain shared script submits the selected client and confirms its name',async()=>{
+  const app=setup();await app.api.ensure();app.choose('two');
+  app.context.cart={NTW4519JW:1};
+  await app.context.placeOrder();
+  assert.equal(app.requests.length,1);
+  assert.equal(app.requests[0].customerId,'two');
+  assert.equal(app.requests[0].items[0].sku,'NTW4519JW');
+  assert.match(app.confirmations[0],/Cliente: Cliente Dos/);
+  assert.equal(Object.keys(app.context.cart).length,0);
+  assert.equal(app.nodes.get('staffOrderCustomer').disabled,false);
+});
