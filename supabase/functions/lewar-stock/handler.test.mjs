@@ -7,7 +7,7 @@ const key='ab'.repeat(32);
 const keyHash=createHash('sha256').update(key).digest('hex');
 const origin='https://lewarlogdistributors15-afk.github.io';
 const fixture={as_of:'2026-11-09',items:[{sku:'MODEL-1',available:0,cost:12000},{sku:'MODEL-2',available:12}]};
-function setup(row=fixture, promoRules=[]){
+function setup(row=fixture, promoRules=[], productEdits=[]){
   const calls=[];
   const handler=makeStockHandler({url:'https://supabase.example',serviceKey:'fixture-service-key',
     request:async(url,init)=>{
@@ -18,6 +18,7 @@ function setup(row=fixture, promoRules=[]){
         if(token==='s'.repeat(32))return Response.json({ok:true,actor:{type:'staff',role:'seller',id:'seller-id'}});
         return Response.json(token==='c'.repeat(32)?{ok:true,actor:{type:'client'}}:{ok:false});
       }
+      if(url.includes('lewar_b2b_product_edits'))return Response.json(productEdits);
       if(url.includes('lewar_b2b_promo_offers'))return Response.json(promoRules);
       if(url.includes('lewar_b2b_'))return Response.json([]);
       return Response.json([url.endsWith('key_hash')?{key_hash:keyHash}:row]);
@@ -78,6 +79,18 @@ test('the authenticated catalog receives sale prices without stock or internal c
   assert.ok(calls.some(url=>url.endsWith('as_of,items,portal_sale_items')));
   assert.ok(calls.every(url=>!url.includes('price_items')));
 });
+test('an explicit zero marks a priced model sold out even when SAP omits its stock row',async()=>{
+  const skus=['WITH-STOCK','NO-ROW','NO-OVERRIDE','POSITIVE-OVERRIDE'];
+  const saleItems=skus.map(sku=>({sku,cents:10000}));
+  const edits=[
+    {sku:'WITH-STOCK',available_qty:0},{sku:'NO-ROW',available_qty:0},
+    {sku:'POSITIVE-OVERRIDE',available_qty:4},{sku:'OUTSIDE-CATALOG',available_qty:0}
+  ];
+  const {handler}=setup({as_of:'2026-12-09',items:[{sku:'WITH-STOCK',onHand:8,portal:true}],portal_sale_items:saleItems},[],edits);
+  const result=await (await handler(client('c'.repeat(32)))).json();
+  assert.deepEqual(result.items,[{sku:'WITH-STOCK',status:'out'},{sku:'NO-ROW',status:'out'}]);
+});
+
 test('seller and customer sessions receive the same sale prices and promotions',async()=>{
   const promo={sku:'MODEL-1',price_cents:37000,volume_cents:36500,volume_min_qty:3,valid_through:'2026-11-30'};
   const {handler,calls}=setup({...fixture,portal_sale_items:[{sku:'MODEL-1',cents:40000,cost:10000}]},[promo]);
