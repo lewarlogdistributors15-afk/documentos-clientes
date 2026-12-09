@@ -114,10 +114,20 @@ export function makeStockHandler({url, serviceKey, request = fetch}) {
           .filter(edit=>Number.isSafeInteger(edit.available_qty)&&edit.available_qty>=0)
           .map(edit=>[String(edit.sku).trim().toUpperCase(),edit.available_qty]));
         data.items=data.items.map(item=>{
-          const actual=overrides.get(String(item.sku).trim().toUpperCase());
+          const sku=String(item.sku).trim().toUpperCase();
+          const actual=overrides.get(sku);
+          overrides.delete(sku);
           const quantity=actual===undefined?(item.onHand??item.available):actual;
           return {sku:item.sku,status:quantity===0?'out':quantity<5?'low':'available'};
         });
+        // A catalog item can have a price but no row in the current SAP stock snapshot.
+        for(const {sku} of data.salePrices||[]){
+          const key=sku.trim().toUpperCase();
+          if(overrides.get(key)===0){
+            data.items.push({sku,status:'out'});
+            overrides.delete(key);
+          }
+        }
         data.schema=3;
         data.productEdits=(data.productEdits||[]).map(({sku,sale_cents,volume_3_cents,volume_6_cents,photo_url})=>({
           sku,sale_cents,volume_3_cents,volume_6_cents,photo_url
