@@ -291,3 +291,30 @@
   }
 })();
 
+
+
+// Frame only the active December campaign; ordinary catalog items keep their style.
+(function installChristmasOfferFrame(){
+  'use strict';
+  if(typeof window.productCard!=='function'||document.querySelector('style[data-lewar-christmas-frame]'))return;
+  const style=document.createElement('style');
+  style.dataset.lewarChristmasFrame='20261211';
+  style.textContent=[
+    '.productCard.christmasOfferCard{border:2px solid #216348!important;box-shadow:inset 0 0 0 2px #fff,inset 0 0 0 3px #d6b15e,0 4px 14px rgba(20,72,49,.10)!important;background:#fff!important;padding:12px!important}',
+    '.productCard.christmasOfferCard:hover{border-color:#154c35!important;box-shadow:inset 0 0 0 2px #fff,inset 0 0 0 3px #d6b15e,0 7px 20px rgba(20,72,49,.16)!important}',
+    '.christmasOfferTag{display:flex;align-items:center;justify-content:center;gap:8px;background:#215d43;color:#fff;border:1px solid #d6b15e;border-radius:5px;padding:7px 6px;margin:0 0 10px;font-size:13px;font-weight:800;line-height:1.25;text-align:center}',
+    '.christmasOfferTag span{color:#f4d488;font-size:15px;line-height:1}',
+    '.christmasOfferCard .volumePromoNotice{border-color:#d7bc79;background:#fffaf0}',
+    '.christmasOfferCard .volumePromoNotice strong{color:#93421e}'
+  ].join('');
+  document.head.appendChild(style);
+  const originalCard=window.productCard;
+  window.productCard=function(p){
+    const markup=originalCard(p);
+    const promo=currentKey==='connected'?activePromo(p.sku):null;
+    if(!promo||promo.valid_through!=='2026-12-31')return markup;
+    const label='<div class="christmasOfferTag"><span aria-hidden="true">✦</span>Especial de Navidad<span aria-hidden="true">✦</span></div>';
+    return markup.replace('<article class="productCard">','<article class="productCard christmasOfferCard">'+label);
+  };
+  if(currentKey==='connected'){renderDashboard();renderCatalog();renderFavorites();}
+})();
