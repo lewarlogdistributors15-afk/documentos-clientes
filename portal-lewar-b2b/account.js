@@ -236,3 +236,58 @@
 
 })();
 
+// Keep the custom-domain HTML copy consistent with the current catalog.
+(function installVolumePromoDisplay(){
+  'use strict';
+  if(typeof window.initialPurchaseQuantity==='function'||typeof window.productCard!=='function'||typeof window.renderDetail!=='function')return;
+  const originalCard=window.productCard,originalDetail=window.renderDetail,originalNotice=window.volumePriceNotice;
+  const volumePromo=p=>{
+    const promo=currentKey==='connected'?activePromo(p.sku):null;
+    return Number.isSafeInteger(promo?.volume_cents)&&promo.volume_cents>0?promo:null;
+  };
+  window.initialPurchaseQuantity=p=>{
+    const promo=volumePromo(p);
+    return promo?Math.max(1,Math.min(99,promo.volume_min_qty||3)):1;
+  };
+  const style=document.createElement('style');
+  style.dataset.lewarVolumePromo='20261211';
+  style.textContent='.volumePromoNotice{width:100%;margin:8px 0 10px;padding:10px;border:1px solid #f1b3b7;border-radius:7px;background:#fff6f6;white-space:normal;overflow-wrap:anywhere}.volumePromoNotice strong{display:block;font-size:14px;line-height:1.4;color:#b5121b}.volumePromoNotice span{display:block;margin-top:6px;font-size:13px;line-height:1.4;color:#344054}.volumePromoNotice .promoValidity{font-size:12px;color:#526275}';
+  document.head.appendChild(style);
+  window.volumePriceNotice=function(p){
+    const promo=volumePromo(p);
+    if(!promo)return originalNotice(p);
+    const minimum=promo.volume_min_qty||3,expiry=String(promo.valid_through).split('-').reverse().join('/');
+    const regular=minimum>1?'<span>Compra de '+(minimum===2?'1 unidad':'1–'+(minimum-1)+' unidades')+': '+money(promo.price_cents/100)+' c/u</span>':'';
+    return '<div class="volumePromoNotice"><strong>'+money(promo.volume_cents/100)+' c/u desde '+minimum+' unidades del mismo modelo</strong>'+regular+'<span class="promoValidity">Hasta el '+esc(expiry)+' o mientras dure el inventario.</span></div>';
+  };
+  window.productCard=function(p){
+    const markup=originalCard(p),promo=volumePromo(p);
+    if(!promo)return markup;
+    const quantity=window.initialPurchaseQuantity(p),template=document.createElement('template');
+    template.innerHTML=markup;
+    const price=template.content.querySelector('.priceNow'),select=template.content.querySelector('select.qty'),regular=template.content.querySelector('.priceOld');
+    if(price)price.textContent=money(unitPriceFor(p,quantity));
+    if(regular)regular.innerHTML='&nbsp;';
+    if(select){
+      if(!Array.from(select.options).some(option=>Number(option.value)===quantity)){
+        const option=document.createElement('option');option.value=String(quantity);option.textContent=String(quantity);select.appendChild(option);
+      }
+      for(const option of select.options)option.toggleAttribute('selected',Number(option.value)===quantity);
+    }
+    return template.innerHTML;
+  };
+  window.renderDetail=function(){
+    const result=originalDetail.apply(this,arguments),p=ALL_PRODUCTS.find(product=>product.sku===selectedSku);
+    if(!p||!volumePromo(p))return result;
+    const quantity=window.initialPurchaseQuantity(p),wrap=document.getElementById('detailWrap'),count=document.getElementById('detailQty'),price=document.getElementById('detailUnitPrice');
+    if(count)count.textContent=String(quantity);
+    if(price)price.textContent=money(unitPriceFor(p,quantity));
+    const regular=wrap?.querySelector('.reg');if(regular)regular.textContent='';
+    return result;
+  };
+  if(currentKey==='connected'){
+    renderDashboard();renderCatalog();renderFavorites();
+    if(!document.getElementById('view-detail')?.classList.contains('hidden'))renderDetail();
+  }
+})();
+
