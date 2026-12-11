@@ -1,3 +1,28 @@
+// Keep approved additions available in both hosted and custom-domain catalogs.
+(() => {
+  const additions=[
+    {sku:'AGR6303MMW',brand:'AMANA',category:'T-02 RANGES',capacity:'Estufa de gas de 30″ con Bake Assist Temps'},
+    {sku:'AER6303MFW',brand:'AMANA',category:'T-02 RANGES',capacity:'Estufa Amana'},
+    {sku:'WH7610S',brand:'WHIRLPOOL',category:'HOODS',capacity:'Campana de pared de 30″ · acero inoxidable'},
+  ].map(product=>({...product,division:'large',sourceCatalog:'Lewar · Especiales diciembre 2026'}));
+  const missing=new Set(additions.filter(product=>!ALL_PRODUCTS.some(item=>item.sku===product.sku)).map(product=>product.sku));
+  const pendingCart=window.LEWAR_PENDING_CATALOG_CART;
+  delete window.LEWAR_PENDING_CATALOG_CART;
+  const restored=typeof pendingCart==='function'?pendingCart(ALL_PRODUCTS,missing,cart):null;
+  for(const product of additions){
+    for(const collection of [PRODUCTS,LARGE_PRODUCTS,ALL_PRODUCTS]){
+      if(!collection.some(item=>item.sku===product.sku))collection.push({...product});
+    }
+  }
+  if(restored&&Object.keys(restored).length){
+    Object.assign(cart,restored);
+    try{localStorage.setItem('lewarCart',JSON.stringify(cart));}catch{}
+  }
+  if(missing.size&&currentKey==='connected'){
+    buildFilters();renderDashboard();renderCatalog();renderFavorites();renderCart();updateCartBubble();
+  }
+})();
+
 // Shared catalog additions also apply to the custom-domain copy of the portal.
 (() => {
   const dryers = [
