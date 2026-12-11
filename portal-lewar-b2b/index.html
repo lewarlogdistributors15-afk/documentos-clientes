@@ -133,6 +133,10 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}.hidden{display:
 .realProductPhoto{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;margin:auto}
 .detailMainImage .realProductPhoto{max-width:88%;max-height:390px}
 .thumb .realProductPhoto{max-width:92%;max-height:54px}
+.volumePromoNotice{width:100%;margin:8px 0 10px;padding:10px;border:1px solid #f1b3b7;border-radius:7px;background:#fff6f6;white-space:normal;overflow-wrap:anywhere}
+.volumePromoNotice strong{display:block;font-size:14px;line-height:1.4;color:#b5121b}
+.volumePromoNotice span{display:block;margin-top:6px;font-size:13px;line-height:1.4;color:#344054}
+.volumePromoNotice .promoValidity{font-size:12px;color:#526275}
 .catalogSourceBadge{font-size:9px;color:#526275;background:#f1f5f9;border-radius:4px;padding:3px 6px;width:max-content;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .volumePrices{margin:8px 0 10px;padding:8px;background:#f2f6fb;border:1px solid #dbe4ef;border-radius:5px;font-size:12px;line-height:1.65}
 .volumePrices>div{display:flex;justify-content:space-between;gap:10px}.volumePrices b{white-space:nowrap}.priceQtyLabel{font-size:12px;color:#536273;margin-top:-3px}
@@ -766,11 +770,21 @@ function unitPriceFor(p,quantity=1){
   return tierCents?tierCents/100:clientPrice(p);
 }
 function quantityPriceLabel(quantity=1){return quantity>=6?'6 o más unidades':quantity>=3?'3–5 unidades':'1–2 unidades';}
+function initialPurchaseQuantity(p){
+  const promo=currentKey==='connected'?activePromo(p.sku):null;
+  return Number.isSafeInteger(promo?.volume_cents)&&promo.volume_cents>0
+    ?Math.max(1,Math.min(99,promo.volume_min_qty||3)):1;
+}
 function volumePriceNotice(p){
   if(currentKey!=='connected')return '';
   const tiers=quantityPricesBySku.get(stockSku(p.sku));
   const promo=activePromo(p.sku);
-  if(promo?.volume_cents)return '<p class="catalogSourceBadge">Desde '+(promo.volume_min_qty||3)+' unidades del mismo modelo: '+money(promo.volume_cents/100)+' c/u · hasta '+esc(promo.valid_through)+'</p>';
+  if(Number.isSafeInteger(promo?.volume_cents)&&promo.volume_cents>0){
+    const minimum=promo.volume_min_qty||3;
+    const expiry=String(promo.valid_through).split('-').reverse().join('/');
+    const regular=minimum>1?'<span>Compra de '+(minimum===2?'1 unidad':'1–'+(minimum-1)+' unidades')+': '+money(promo.price_cents/100)+' c/u</span>':'';
+    return '<div class="volumePromoNotice"><strong>'+money(promo.volume_cents/100)+' c/u desde '+minimum+' unidades del mismo modelo</strong>'+regular+'<span class="promoValidity">Hasta el '+esc(expiry)+' o mientras dure el inventario.</span></div>';
+  }
   if(promo||!tiers)return '';
   return '<div class="volumePrices" aria-label="Precios por cantidad del mismo modelo">'+tiers.map((cents,i)=>'<div><span>'+['1–2 unidades','3–5 unidades','6 o más unidades'][i]+'</span><b>'+money(cents/100)+' c/u</b></div>').join('')+'</div>';
 }
@@ -967,15 +981,15 @@ function buildFilters(){
  }
 }
 function productCard(p){
- const price=clientPrice(p),regular=currentKey==='connected'?0:Number(p.map||p.convention||0),fav=favorites.includes(p.sku);
+ const quantity=initialPurchaseQuantity(p),price=unitPriceFor(p,quantity),regular=currentKey==='connected'?0:Number(p.map||p.convention||0),fav=favorites.includes(p.sku);
  const actualPromo=currentKey==='connected'?activePromo(p.sku):null;
  const baseline=actualPromo?((sapSaleBySku.get(stockSku(p.sku))||0)/100):regular;
- const regularHtml=(baseline&&price&&baseline>price)?'<div class="priceOld">'+money(baseline)+'</div>':'<div class="priceOld">&nbsp;</div>';
+ const regularHtml=(!actualPromo?.volume_cents&&baseline&&price&&baseline>price)?'<div class="priceOld">'+money(baseline)+'</div>':'<div class="priceOld">&nbsp;</div>';
  const promo=currentKey==='connected'?activePromo(p.sku):null;
  const volumeLabel=volumePriceNotice(p);
  const priceHtml=price?'<div class="priceNow">'+money(price)+'</div>'+(quantityPricesBySku.has(stockSku(p.sku))&&!promo?'<div class="priceQtyLabel">1–2 unidades</div>':'')+volumeLabel:'<div class="noPrice">Precio por confirmar</div>';
  const stockHtml=!customerStockMode?'<div class="inventoryProductStock'+(stockCutoff?'':' pending')+'" data-stock-sku="'+esc(p.sku)+'" title="'+esc(stockTitle(p.sku))+'">'+esc(availabilityText(p))+'</div>':'';
- const action=price&&customerAvailability(p.sku)!=='out'&&availableOverride(p.sku)!==0?'<select class="qty" aria-label="Cantidad" onchange="updateCardPrice(this,\''+esc(p.sku)+'\')" id="qty-'+cid(p.sku)+'"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>10</option></select><button class="addBtn" onclick="addToCart(\''+esc(p.sku)+'\')">Agregar</button>':'<button class="addBtn infoOnly" style="grid-column:1/-1" onclick="openProduct(\''+esc(p.sku)+'\')">Ver ficha</button>';
+ const action=price&&customerAvailability(p.sku)!=='out'&&availableOverride(p.sku)!==0?'<select class="qty" aria-label="Cantidad" onchange="updateCardPrice(this,\''+esc(p.sku)+'\')" id="qty-'+cid(p.sku)+'">' + [...new Set([1,2,3,4,5,6,10,quantity])].sort((a,b)=>a-b).map(q=>'<option'+(q===quantity?' selected':'')+'>'+q+'</option>').join('') + '</select><button class="addBtn" onclick="addToCart(\''+esc(p.sku)+'\')">Agregar</button>':'<button class="addBtn infoOnly" style="grid-column:1/-1" onclick="openProduct(\''+esc(p.sku)+'\')">Ver ficha</button>';
  return '<article class="productCard"><div class="productImage" onclick="openProduct(\''+esc(p.sku)+'\')"><span class="avail" data-stock-sku="'+esc(p.sku)+'" title="'+esc(stockTitle(p.sku))+'">'+esc(availabilityText(p))+'</span><button class="heart" onclick="event.stopPropagation();toggleFav(\''+esc(p.sku)+'\')">'+(fav?'♥':'♡')+'</button>'+productVisual(p)+'</div><div class="productBrand">'+esc(p.brand)+'</div><div class="productSku" onclick="openProduct(\''+esc(p.sku)+'\')">'+esc(p.sku)+'</div><div class="productDesc">'+esc(desc(p))+'</div><div class="catalogSourceBadge">'+esc(divisionLabel(p.division))+'</div>'+regularHtml+priceHtml+stockHtml+'<div class="cardActions">'+action+'</div></article>';
 }
 function renderDashboard(){
@@ -1051,13 +1065,13 @@ function globalSearch(v){showView("catalog");document.getElementById("catalogSea
 function openProduct(sku){selectedSku=sku;renderDetail();showView("detail")}
 function renderDetail(){
  const p=ALL_PRODUCTS.find(x=>x.sku===selectedSku);if(!p)return;
- const price=clientPrice(p),promoActual=currentKey==='connected'?activePromo(p.sku):null,
+ const quantity=initialPurchaseQuantity(p),price=unitPriceFor(p,quantity),promoActual=currentKey==='connected'?activePromo(p.sku):null,
  regular=promoActual?((sapSaleBySku.get(stockSku(p.sku))||0)/100):(currentKey==='connected'?0:Number(p.map||p.convention||0));
  const specs=(p.specs&&p.specs.length?p.specs:[desc(p),"Producto distribuido por Lewar LogDistributors","Disponibilidad sujeta a confirmación","Garantía según marca y modelo"]).map(x=>'<li>'+esc(x)+'</li>').join("");
 
  const promo=currentKey==='connected'?activePromo(p.sku):null;
  const volumeNotice=volumePriceNotice(p);
- const priceBlock=price?'<div class="reg">'+(regular?'Precio regular distribuidor: <s>'+money(regular)+'</s>':'')+'</div><div class="clientPrice">Su precio ('+esc(CLIENTS[currentKey].name)+'): <strong id="detailUnitPrice">'+money(price)+'</strong></div><div class="detailBuy"><div class="stepper"><button onclick="detailQty(-1)">−</button><span id="detailQty">1</span><button onclick="detailQty(1)">+</button></div><button class="primary" '+(customerAvailability(p.sku)==='out'||availableOverride(p.sku)===0?'disabled':'')+' onclick="addDetailToCart()">Agregar al carrito</button></div>':'<div class="clientPrice">Precio para '+esc(CLIENTS[currentKey].name)+': <strong style="font-size:18px;color:#344054">Pendiente de asignar</strong></div><p class="lead">Confirma el precio con el equipo de Lewar.</p>';
+ const priceBlock=price?'<div class="reg">'+(regular&&!promoActual?.volume_cents?'Precio regular distribuidor: <s>'+money(regular)+'</s>':'')+'</div><div class="clientPrice">Su precio ('+esc(CLIENTS[currentKey].name)+'): <strong id="detailUnitPrice">'+money(price)+'</strong></div><div class="detailBuy"><div class="stepper"><button onclick="detailQty(-1)">−</button><span id="detailQty">'+quantity+'</span><button onclick="detailQty(1)">+</button></div><button class="primary" '+(customerAvailability(p.sku)==='out'||availableOverride(p.sku)===0?'disabled':'')+' onclick="addDetailToCart()">Agregar al carrito</button></div>':'<div class="clientPrice">Precio para '+esc(CLIENTS[currentKey].name)+': <strong style="font-size:18px;color:#344054">Pendiente de asignar</strong></div><p class="lead">Confirma el precio con el equipo de Lewar.</p>';
  document.getElementById("detailWrap").innerHTML='<div class="detail"><div class="detailMainImage">'+productVisual(p,"detail")+'</div><div class="detailInfo"><div class="productBrand">'+esc(p.brand)+'</div><h1>'+esc(p.sku)+'</h1><div class="detailSub">'+esc(desc(p))+'</div><div class="stock" data-stock-sku="'+esc(p.sku)+'" title="'+esc(stockTitle(p.sku))+'">'+esc(availabilityText(p))+'</div><div class="catalogSourceBadge">Fuente: '+esc(p.sourceCatalog||"Catálogo Lewar")+'</div><h3>Información del producto</h3><ul>'+specs+'</ul><div class="detailPriceBlock">'+priceBlock+volumeNotice+'</div></div></div>';
 }
 function detailQty(d){
