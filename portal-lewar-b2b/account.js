@@ -328,9 +328,9 @@
   const style=document.createElement('style');
   style.textContent=[
     '.christmasMusic{position:relative;flex:none}',
-    '.christmasMusicButton{display:flex;align-items:center;justify-content:center;gap:7px;border:1px solid #d6b15e;border-radius:20px;background:#215d43;color:white;padding:8px 12px;min-height:36px;font-size:13px;font-weight:700;white-space:nowrap}',
-    '.christmasMusicButton:hover{background:#184d36}.christmasMusicButton:focus-visible{outline:3px solid #f4d488;outline-offset:3px}.christmasMusicButton[aria-pressed="true"]{background:#7d2530}',
-    '.christmasMusicControls{position:absolute;top:calc(100% + 10px);right:0;width:220px;padding:13px;background:#fff;border:1px solid #d6b15e;border-radius:10px;box-shadow:0 5px 20px #092c3840;color:#344054;font-size:13px;z-index:80}',
+    '.christmasMusicButton{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;min-height:30px;border:0;border-radius:50%;background:transparent;color:#d5e3f0;padding:0;font-size:17px;line-height:1;cursor:pointer}',
+    '.christmasMusicButton:hover{background:#ffffff14;color:white}.christmasMusicButton:focus-visible{outline:2px solid #f4d488;outline-offset:3px}.christmasMusicButton[aria-pressed="true"]{background:transparent;color:white}',
+    '.christmasMusicLabel,.christmasMusicControls{display:none!important}',
     '.christmasMusicControls[hidden]{display:none}.christmasMusicVolume{display:flex;gap:8px;align-items:center}.christmasMusicVolume input{width:110px;accent-color:#215d43}.christmasMusicStatus{display:block;margin-top:7px;line-height:1.4;color:#526275;font-size:12px}',
     '@media(max-width:1100px){.christmasMusicButton{padding:8px 10px}.christmasMusicLabel{display:none}.christmasMusicButton{width:38px;height:38px;padding:0}.christmasMusicControls{right:-18px}}'
   ].join('');
@@ -360,10 +360,11 @@
     button.title=playing?'Pausar música navideña':'Activar música navideña';
     button.querySelector('.christmasMusicIcon').textContent=playing?'Ⅱ':'♫';
     button.querySelector('.christmasMusicLabel').textContent=playing?'Pausar música':'Música navideña';
-    controls.hidden=!playing;
+    controls.hidden=true;
   }
   function showError(){
-    audio.pause();updateUi();controls.hidden=false;
+    audio.pause();updateUi();controls.hidden=true;
+    button.title='No se pudo cargar la canción. Pulsa de nuevo para intentar.';
     status.textContent='No se pudo cargar la canción. Pulsa de nuevo para intentar.';
   }
   for(const event of ['play','pause','ended'])audio.addEventListener(event,updateUi);
