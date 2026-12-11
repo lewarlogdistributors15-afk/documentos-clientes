@@ -320,7 +320,7 @@
 })();
 
 
-// Optional holiday track. Playback starts only from the listener button.
+// Holiday track with automatic start and a real-interaction fallback.
 (function installChristmasMusic(){
   'use strict';
   const actions=document.querySelector('.topActions');
@@ -342,7 +342,7 @@
   const button=widget.querySelector('button'),controls=widget.querySelector('.christmasMusicControls'),slider=widget.querySelector('input'),output=widget.querySelector('output'),status=widget.querySelector('[role="status"]');
   const audio=document.createElement('audio');
   audio.id='christmasMusicAudio';
-  audio.preload='none';audio.loop=true;audio.autoplay=false;audio.hidden=true;
+  audio.preload='auto';audio.loop=true;audio.autoplay=false;audio.hidden=true;
   audio.setAttribute('aria-hidden','true');
   audio.src=new window.URL('./assets/audio/feliz-navidad-jose-feliciano.mp3',document.currentScript?.src||'https://lewarlogdistributors15-afk.github.io/documentos-clientes/portal-lewar-b2b/account.js').href;
   widget.appendChild(audio);
@@ -352,6 +352,7 @@
     if(saved!==null&&saved.trim()!==''&&Number.isFinite(Number(saved)))volume=Math.round(Math.max(0,Math.min(100,Number(saved))));
   }catch{}
   slider.value=String(volume);output.value=volume+'%';audio.volume=volume/100;
+  let autoStartPending=true,autoStartBusy=false,manuallyPaused=false;
   function updateUi(){
     const playing=!audio.paused&&!audio.ended;
     button.setAttribute('aria-pressed',String(playing));
@@ -367,8 +368,32 @@
   }
   for(const event of ['play','pause','ended'])audio.addEventListener(event,updateUi);
   audio.addEventListener('error',showError);
+  async function tryAutoStart(event){
+    if(!autoStartPending||autoStartBusy||manuallyPaused||document.hidden||!app||app.classList.contains('hidden'))return;
+    if(event&&(!event.isTrusted||widget.contains(event.target)))return;
+    if(!audio.paused){autoStartPending=false;return;}
+    autoStartBusy=true;audio.autoplay=true;
+    try{
+      if(audio.error)audio.load();
+      status.textContent='Feliz Navidad · José Feliciano · en repetición';
+      await audio.play();
+      autoStartPending=false;updateUi();
+    }catch(error){
+      if(error?.name==='NotAllowedError'){
+        updateUi();
+        button.title='La música comenzará con el primer clic o toque en el portal';
+      }else if(error?.name!=='AbortError'){
+        autoStartPending=false;showError();
+      }
+    }finally{autoStartBusy=false;}
+  }
+  audio.addEventListener('playing',()=>{autoStartPending=false;updateUi();});
+  document.addEventListener('click',tryAutoStart,true);
+  document.addEventListener('keydown',tryAutoStart,true);
   button.addEventListener('click',async()=>{
-    if(!audio.paused){audio.pause();updateUi();return;}
+    autoStartPending=false;audio.autoplay=false;
+    if(!audio.paused){manuallyPaused=true;audio.pause();updateUi();return;}
+    manuallyPaused=false;
     try{
       if(audio.error)audio.load();
       audio.loop=true;
@@ -383,7 +408,14 @@
     try{localStorage.setItem('lewar-christmas-volume-v1',String(volume));}catch{}
   });
   const app=document.getElementById('app');
-  if(app)new MutationObserver(()=>{if(app.classList.contains('hidden'))audio.pause();}).observe(app,{attributes:true,attributeFilter:['class']});
+  if(app)new MutationObserver(()=>{
+    if(app.classList.contains('hidden')){
+      audio.autoplay=false;audio.pause();
+      if(!manuallyPaused)autoStartPending=true;
+    }else{tryAutoStart();}
+  }).observe(app,{attributes:true,attributeFilter:['class']});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)tryAutoStart();});
+  window.addEventListener('pageshow',()=>{if(!manuallyPaused){autoStartPending=true;tryAutoStart();}});
   window.addEventListener('pagehide',()=>audio.pause());
-  updateUi();
+  updateUi();tryAutoStart();
 })();
