@@ -318,3 +318,121 @@
   };
   if(currentKey==='connected'){renderDashboard();renderCatalog();renderFavorites();}
 })();
+
+
+// Optional holiday music: create audio only after an explicit listener click.
+(function installChristmasMusic(){
+  'use strict';
+  const actions=document.querySelector('.topActions');
+  if(!actions||document.getElementById('christmasMusicToggle')||!puertoRicoDate().startsWith('2026-12'))return;
+  const style=document.createElement('style');
+  style.textContent=[
+    '.christmasMusic{position:relative;flex:none}',
+    '.christmasMusicButton{display:flex;align-items:center;justify-content:center;gap:7px;border:1px solid #d6b15e;border-radius:20px;background:#215d43;color:white;padding:8px 12px;min-height:36px;font-size:13px;font-weight:700;white-space:nowrap}',
+    '.christmasMusicButton:hover{background:#184d36}.christmasMusicButton:focus-visible{outline:3px solid #f4d488;outline-offset:3px}.christmasMusicButton[aria-pressed="true"]{background:#7d2530}',
+    '.christmasMusicControls{position:absolute;top:calc(100% + 10px);right:0;width:220px;padding:13px;background:#fff;border:1px solid #d6b15e;border-radius:10px;box-shadow:0 5px 20px #092c3840;color:#344054;font-size:13px;z-index:80}',
+    '.christmasMusicControls[hidden]{display:none}.christmasMusicVolume{display:flex;gap:8px;align-items:center}.christmasMusicVolume input{width:110px;accent-color:#215d43}.christmasMusicStatus{display:block;margin-top:7px;line-height:1.4;color:#526275;font-size:12px}',
+    '@media(max-width:1100px){.christmasMusicButton{padding:8px 10px}.christmasMusicLabel{display:none}.christmasMusicButton{width:38px;height:38px;padding:0}.christmasMusicControls{right:-18px}}'
+  ].join('');
+  document.head.appendChild(style);
+  const widget=document.createElement('div');
+  widget.className='christmasMusic';
+  widget.innerHTML='<button type="button" id="christmasMusicToggle" class="christmasMusicButton" aria-label="Activar música navideña" aria-pressed="false" aria-controls="christmasMusicControls" title="Activar música navideña"><span class="christmasMusicIcon" aria-hidden="true">♫</span><span class="christmasMusicLabel">Música navideña</span></button><div id="christmasMusicControls" class="christmasMusicControls" hidden><label class="christmasMusicVolume">Volumen <input id="christmasMusicVolume" type="range" min="0" max="100" step="1" value="25" aria-label="Volumen de música navideña"><output id="christmasMusicVolumeValue" for="christmasMusicVolume">25%</output></label><span class="christmasMusicStatus" id="christmasMusicStatus" role="status" aria-live="polite">Campanitas navideñas · instrumental</span></div>';
+  actions.prepend(widget);
+  const button=widget.querySelector('button'),controls=widget.querySelector('.christmasMusicControls'),slider=widget.querySelector('input'),output=widget.querySelector('output'),status=widget.querySelector('[role="status"]');
+  let context=null,master=null,playing=false,busy=false,timer=null,nextCycle=0;
+  let volume=25;
+  try{
+    const saved=localStorage.getItem('lewar-christmas-volume-v1');
+    if(saved!==null&&saved.trim()!==''&&Number.isFinite(Number(saved)))volume=Math.max(0,Math.min(100,Number(saved)));
+  }catch{}
+  slider.value=String(volume);output.value=volume+'%';
+  function updateUi(){
+    button.setAttribute('aria-pressed',String(playing));
+    button.setAttribute('aria-label',playing?'Pausar música navideña':'Activar música navideña');
+    button.title=playing?'Pausar música navideña':'Activar música navideña';
+    button.querySelector('.christmasMusicIcon').textContent=playing?'Ⅱ':'♫';
+    button.querySelector('.christmasMusicLabel').textContent=playing?'Pausar música':'Música navideña';
+    controls.hidden=!playing;
+  }
+  // A gentle bell arrangement of the traditional Jingle Bells melody.
+  // Each bar is four beats; a short quiet ending separates repetitions.
+  const bars=[
+    [[76,1],[76,1],[76,2]],[[76,1],[76,1],[76,2]],[[76,1],[79,1],[72,1.5],[74,.5]],[[76,4]],
+    [[77,1],[77,1],[77,1.5],[77,.5]],[[77,1],[76,1],[76,1],[76,1]],[[76,1],[74,1],[74,1],[76,1]],[[74,2],[79,2]],
+    [[76,1],[76,1],[76,2]],[[76,1],[76,1],[76,2]],[[76,1],[79,1],[72,1.5],[74,.5]],[[76,4]],
+    [[77,1],[77,1],[77,1],[77,1]],[[77,1],[76,1],[76,1],[76,1]],[[79,1],[79,1],[77,1],[74,1]],[[72,4]]
+  ];
+  const harmony=[[48,60,64,67],[48,60,64,67],[48,60,64,67],[48,60,64,67],[41,53,57,60],[48,60,64,67],[43,55,59,62],[43,55,59,62],[48,60,64,67],[48,60,64,67],[48,60,64,67],[48,60,64,67],[41,53,57,60],[48,60,64,67],[43,55,59,62],[48,60,64,67]];
+  const beat=.6,cycleLength=66*beat;
+  const frequency=midi=>440*Math.pow(2,(midi-69)/12);
+  function tone(hz,start,duration,peak,type='sine'){
+    const oscillator=context.createOscillator(),gain=context.createGain();
+    oscillator.type=type;oscillator.frequency.value=hz;
+    gain.gain.setValueAtTime(.00001,start);
+    gain.gain.linearRampToValueAtTime(peak,start+.012);
+    gain.gain.exponentialRampToValueAtTime(.00001,start+duration);
+    oscillator.connect(gain);gain.connect(master);
+    oscillator.onended=()=>{oscillator.disconnect();gain.disconnect();};
+    oscillator.start(start);oscillator.stop(start+duration+.03);
+  }
+  function bell(midi,start,beats){
+    const hz=frequency(midi),duration=Math.min(1.6,beats*beat+.35);
+    tone(hz,start,duration,.14);
+    tone(hz*2.76,start,Math.min(.7,duration),.024);
+    tone(hz*5.4,start,Math.min(.3,duration),.006);
+  }
+  function scheduleCycle(start){
+    for(let index=0;index<bars.length;index++){
+      const barStart=start+index*4*beat,chord=harmony[index];
+      for(let note=1;note<chord.length;note++)tone(frequency(chord[note]),barStart+.02,3.7*beat,.009,'triangle');
+      tone(frequency(chord[0]),barStart,1.8*beat,.035);
+      tone(frequency(chord[0]+7),barStart+2*beat,1.8*beat,.024);
+      let position=barStart;
+      for(const [midi,length] of bars[index]){bell(midi,position,length);position+=length*beat;}
+    }
+  }
+  function schedule(){
+    if(!playing||!context)return;
+    if(nextCycle<context.currentTime+.8){scheduleCycle(nextCycle);nextCycle+=cycleLength;}
+  }
+  async function pause(){
+    playing=false;
+    if(timer!==null){clearInterval(timer);timer=null;}
+    updateUi();
+    if(context?.state==='running')await context.suspend();
+  }
+  button.addEventListener('click',async()=>{
+    if(busy)return;
+    busy=true;button.disabled=true;
+    try{
+      if(playing){await pause();return;}
+      const Audio=window.AudioContext||window.webkitAudioContext;
+      if(!Audio)throw Error('unsupported');
+      if(!context||context.state==='closed'){
+        context=new Audio();
+        master=context.createGain();master.gain.value=volume/100*.5;master.connect(context.destination);
+        nextCycle=context.currentTime+.08;
+      }
+      await context.resume();
+      if(context.state!=='running')throw Error('suspended');
+      playing=true;
+      if(nextCycle<context.currentTime)nextCycle=context.currentTime+.08;
+      status.textContent='Campanitas navideñas · instrumental';
+      updateUi();schedule();timer=setInterval(schedule,250);
+    }catch{
+      await pause().catch(()=>{});controls.hidden=false;
+      status.textContent='No se pudo activar el audio. Pulsa de nuevo para intentar.';
+    }finally{busy=false;button.disabled=false;}
+  });
+  slider.addEventListener('input',()=>{
+    volume=Math.max(0,Math.min(100,Number(slider.value)||0));
+    output.value=volume+'%';
+    if(master&&context)master.gain.setTargetAtTime(volume/100*.5,context.currentTime,.08);
+    try{localStorage.setItem('lewar-christmas-volume-v1',String(volume));}catch{}
+  });
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)pause().catch(()=>{});});
+  const app=document.getElementById('app');
+  if(app)new MutationObserver(()=>{if(app.classList.contains('hidden')&&playing)pause().catch(()=>{});}).observe(app,{attributes:true,attributeFilter:['class']});
+  window.addEventListener('pagehide',()=>{playing=false;updateUi();if(timer!==null){clearInterval(timer);timer=null;}context?.close().catch(()=>{});});
+})();
