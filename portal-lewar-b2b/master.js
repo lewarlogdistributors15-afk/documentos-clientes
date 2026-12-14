@@ -555,6 +555,8 @@
   const ordersStatus=byId('masterOrdersStatus');
   const ordersList=byId('masterOrdersList');
   const ordersRefresh=byId('masterOrdersRefresh');
+  // Also updates the existing HTML served by the custom domain.
+  ordersRefresh.innerHTML='<span class="masterActionIntro">Pulsa aquí para</span> <span>actualizar órdenes</span>';
   let ordersBusy=false;
   const mayViewOrders=()=>['owner','admin','catalog'].includes(role);
   const orderMoney=cents=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format((Number(cents)||0)/100);

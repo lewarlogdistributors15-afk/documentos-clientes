@@ -42,3 +42,44 @@ button:focus-visible{outline:3px solid #0b62ae;outline-offset:3px}
 .content .staffCatalogOrderButton{display:inline-flex;align-items:center;min-height:44px;padding:10px 16px;margin:0 0 12px;background:#075ca9;color:white;border:1px solid #074985;font-size:15px;font-weight:800;text-align:left}
 .staffCatalogOrderButton[hidden]{display:none!important}
 @media (pointer:coarse){:where(.sidebar,.mobileAccountLink) button,.content button:is(.primary,.secondary,.editOrderBtn,.cancelOrderBtn){min-height:44px}}
+
+/* Acciones del panel: botones compactos con relieve y respuesta al pulsar. */
+#masterOrdersRefresh,
+#masterCustomerForm > button[type="submit"]{
+  display:inline-flex;flex-direction:column;align-items:center;justify-content:center;
+  justify-self:start;align-self:start;width:fit-content;max-width:100%;min-height:48px;
+  gap:2px;padding:12px 22px;margin-bottom:5px;
+  border:1px solid #064780;border-radius:12px;
+  background:linear-gradient(180deg,#0b70ce 0%,#075ba5 100%);color:#fff;
+  font-size:1rem;font-weight:800;line-height:1.35;text-align:center;
+  white-space:normal;overflow-wrap:anywhere;
+  box-shadow:0 4px 0 #043866,0 7px 12px #0b376825,inset 0 1px 0 #ffffff40;
+  cursor:pointer;touch-action:manipulation;
+  transition:transform .12s ease,box-shadow .12s ease,background .12s ease
+}
+#masterOrdersRefresh .masterActionIntro{font-size:.875rem;font-weight:600}
+#masterOrdersRefresh:not(:disabled):not([aria-disabled="true"]):hover,
+#masterCustomerForm > button[type="submit"]:not(:disabled):not([aria-disabled="true"]):hover{
+  background:linear-gradient(180deg,#0875da 0%,#075ba5 100%);filter:none;
+  transform:translateY(-1px);
+  box-shadow:0 5px 0 #043866,0 8px 14px #0b376830,inset 0 1px 0 #ffffff40
+}
+#masterOrdersRefresh:not(:disabled):not([aria-disabled="true"]):active,
+#masterCustomerForm > button[type="submit"]:not(:disabled):not([aria-disabled="true"]):active{
+  transform:translateY(3px);
+  box-shadow:0 1px 0 #043866,inset 0 2px 4px #032c5040
+}
+#masterOrdersRefresh:focus-visible,
+#masterCustomerForm > button[type="submit"]:focus-visible{
+  outline:3px solid #dd9900;outline-offset:4px
+}
+#masterOrdersRefresh:disabled,
+#masterCustomerForm > button[type="submit"]:disabled{
+  background:#e2e8f0;color:#475569;border-color:#94a3b8;
+  opacity:1;box-shadow:none;transform:none;cursor:not-allowed
+}
+@media(prefers-reduced-motion:reduce){
+  #masterOrdersRefresh,#masterCustomerForm > button[type="submit"]{transition:none}
+  #masterOrdersRefresh:not(:disabled):not([aria-disabled="true"]):is(:hover,:active),
+  #masterCustomerForm > button[type="submit"]:not(:disabled):not([aria-disabled="true"]):is(:hover,:active){transform:none}
+}
