@@ -99,7 +99,7 @@ function editableOrder(order,customer){
  return {id:order.id,reference:orderReference(order.id),createdAt:order.created_at,
   customerName:order.customer_name,revision:orderRevision(order),status:orderStatus(order),
   editDeadline:editDeadline(order),canEdit:canEditOrder(order,customer),canCancel:canCancelOrder(order,customer),
-  lines:order.lines,note:order.note||"",totalCents:order.totals.total_cents};
+  lines:order.lines,note:order.note||"",totalCents:order.totals.total_cents,ivuPercent:order.totals.ivu_percent,ivuSource:order.totals.ivu_source||"legacy_provisional"};
 }
 async function syncAging(order,action="create",change={}){
  const secret=await api("lewar_order_sync_secret?id=eq.true&select=sync_key&limit=1");
@@ -125,7 +125,31 @@ async function getOrder(id,customerId,table=TAB){
  const list=await api(query(table,{id:"eq."+id,customer_id:"eq."+customerId,select:"*",limit:"1"}));
  return list?.[0]||null;
 }
-async function computeLines(input){
+const validIvu=(n)=>n===11.5||n===10.5;
+const canOverrideIvu=(s)=>s?.active===true&&s.can_create_orders===true&&s.username==="ksola"&&s.role==="admin";
+function resolveIvu(input,customer,profile,persisted,today){
+ const staff=customer.orderingStaff;
+ if(Object.hasOwn(input,"ivuOverride")){
+  if(!canOverrideIvu(staff)||persisted)throw Error("No autorizado para cambiar IVU en esta orden.");
+  const {rate,reason}=input.ivuOverride||{};
+  if(!validIvu(rate)||typeof reason!=="string"||reason.trim().length<5||reason.trim().length>200)throw Error("Selecciona un IVU permitido e indica un motivo de 5 a 200 caracteres.");
+  return {ivu_percent:rate,ivu_source:"karla_order_override",ivu_override_reason:reason.trim(),ivu_override_by:staff.id};
+ }
+ if(persisted){
+  if(!validIvu(persisted.ivu_percent))throw Error("No se pudo verificar el IVU original.");
+  return Object.fromEntries(Object.entries({...persisted,ivu_source:persisted.ivu_source||"legacy_provisional"}).filter(([k])=>k==="ivu_percent"||k==="ivu_source"||k.startsWith("ivu_override_")));
+ }
+ if(customer.client_code&&validIvu(profile?.rate)&&profile?.verified===true&&typeof profile.valid_through==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(profile.valid_through)&&profile.valid_through>=today)
+  return {ivu_percent:profile.rate,ivu_source:"verified_customer"};
+ return {ivu_percent:11.5,ivu_source:"legacy_provisional"};
+}
+async function orderIvu(input,customer,persisted=null){
+ const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Puerto_Rico",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const profileRows=(!persisted&&!Object.hasOwn(input,"ivuOverride"))?await api(query("lewar_order_tax_profiles",{customer_id:"eq."+customer.id,select:"rate,verified,valid_through",limit:"1"})):[];
+ return resolveIvu(input,customer,profileRows?.[0],persisted,today);
+}
+const ivuCaption=(totals)=>totals.ivu_source&&totals.ivu_source!=="legacy_provisional"?"IVU":"IVU provisional";
+async function computeLines(input,tax){
  const items=input?.items;
  if(!Array.isArray(items)||items.length<1||items.length>30)throw Error("Selecciona de 1 a 30 equipos.");
  const requested=new Map();
@@ -168,8 +192,8 @@ async function computeLines(input){
  const subtotal=lines.reduce((a,b)=>a+b.total_cents,0);
  const count=lines.reduce((a,b)=>a+b.quantity,0);
  const discount=0; // No aplicar descuentos globales adicionales sin aprobación de Karla.
- const ivu=Math.round((subtotal-discount)*115/1000);
- return {lines,totals:{subtotal_cents:subtotal,discount_cents:discount,ivu_cents:ivu,total_cents:subtotal-discount+ivu,ivu_percent:11.5,stock_date:snapshot.as_of,unit_count:count}};
+ const ivu=Math.round((subtotal-discount)*Math.round(tax.ivu_percent*10)/1000);
+ return {lines,totals:{subtotal_cents:subtotal,discount_cents:discount,ivu_cents:ivu,total_cents:subtotal-discount+ivu,...tax,stock_date:snapshot.as_of,unit_count:count}};
 }
 function b64(bytes){
  let out="";for(let i=0;i<bytes.length;i+=32768)out+=String.fromCharCode(...bytes.slice(i,i+32768));
@@ -245,7 +269,7 @@ async function createPdf(order,demo=false){
   txt(String(l.quantity),311,y-3,9);
   txt("EA",350,y-3,9);
   txt(USD(l.unit_cents),402,y-3,9);
-  txt("11.500",473,y-3,8);
+  txt(order.totals.ivu_percent.toFixed(3),473,y-3,8);
   txt(USD(l.total_cents),527,y-3,9);
   txt("Modelo "+l.sku+"  |  Series: pendientes de facturacion",68,y-18,7,false,gray);
   line(38,y-25,574,y-25,light,.65);
@@ -264,12 +288,12 @@ async function createPdf(order,demo=false){
  txt(USD(order.totals.subtotal_cents),511,y,9,true);
  y-=22;
  txt("IVU",40,y,9);
- txt("11.500",151,y,9);
+ txt(order.totals.ivu_percent.toFixed(3),151,y,9);
  txt(USD(order.totals.subtotal_cents-order.totals.discount_cents),221,y,9);
  txt(USD(order.totals.ivu_cents),309,y,9);
  txt("Descuento",399,y,9);
  txt("-"+USD(order.totals.discount_cents),511,y,9,true);y-=22;
- txt("IVU 11.5%",399,y,9);
+ txt(ivuCaption(order.totals)+" "+order.totals.ivu_percent+"%",399,y,9);
  txt(USD(order.totals.ivu_cents),511,y,9,true);y-=28;
  line(389,y+12,574,y+12,blue,1);
  page.drawRectangle({x:390,y:y-14,width:4,height:25,color:gold});
@@ -321,7 +345,7 @@ async function sendEmail(order,pdf){
  "",
  "Subtotal: "+USD(order.totals.subtotal_cents),
  "Descuento: -"+USD(order.totals.discount_cents),
- "IVU estimado: "+USD(order.totals.ivu_cents),
+ ivuCaption(order.totals)+" ("+order.totals.ivu_percent+"%): "+USD(order.totals.ivu_cents),
  "TOTAL ESTIMADO: "+USD(order.totals.total_cents),
  "Notas del cliente: "+(order.note||"Sin notas"),
  "",
@@ -387,7 +411,7 @@ Deno.serve(async req=>{
    if(!bootstrap)return err("Debes iniciar sesion con tu PIN autorizado.",401,origin);
    const staff=await orderingStaff(bootstrap);
    return json({ok:true,actorType:bootstrap.actor?.type,
-    canCreateForCustomers:!!staff,canCancelOwnOrders:staff?.username==="ksola"&&staff.role==="admin",
+    canCreateForCustomers:!!staff,canOverrideIvu:canOverrideIvu(staff),canCancelOwnOrders:staff?.username==="ksola"&&staff.role==="admin",
     staff:staff?{id:staff.id,name:staff.display_name}:null,
     customers:staff?orderCustomers(bootstrap).map(c=>({id:c.id,name:c.name,clientCode:c.clientCode||""})):[]
    },200,origin);
@@ -414,6 +438,9 @@ Deno.serve(async req=>{
   if(!customer)return err("Debes iniciar sesion como cliente autorizado.",401,origin);
   const demo=customer.client_code===DEMO_CUSTOMER_CODE&&customer.name===DEMO_CUSTOMER_NAME;
   const table=demo?DEMO_TAB:TAB;
+   if(body.action==="taxQuote"){
+    try{const tax=await orderIvu(body,customer);const {totals}=await computeLines(body,tax);return json({ok:true,subtotalCents:totals.subtotal_cents,ivuCents:totals.ivu_cents,totalCents:totals.total_cents,rate:tax.ivu_percent,source:tax.ivu_source},200,origin);}catch(e){return err(e.message||"No se pudo validar la orden.",422,origin);}
+   }
   if(body.action==="list"){
    const select=demo?"id,created_at,totals":"id,created_at,totals,email_status,aging_sync_status";
    const rows=await api(query(table,{customer_id:"eq."+customer.id,select,order:"created_at.desc",limit:"100"}));
@@ -461,7 +488,7 @@ Deno.serve(async req=>{
      changed={...row,totals:{...row.totals,order_status:"cancelled",cancelled_at:stamp,
       cancelled_by_staff:{id:staff.id,username:staff.username,name:staff.display_name}}};
     }else{
-     let computed;try{computed=await computeLines(body)}catch(error){return err(error.message||"Revisa los modelos y cantidades.",422,origin);}
+     let computed;try{computed=await computeLines(body,await orderIvu(body,customer,row.totals))}catch(error){return err(error.message||"Revisa los modelos y cantidades.",422,origin);}
      changed={...row,lines:computed.lines,note:String(body.note||"").trim().slice(0,800),
       totals:{...row.totals,...computed.totals,last_edited_at:stamp,last_edited_by:staff?
        {type:"staff",id:staff.id,username:staff.username,name:staff.display_name}:{type:"client",id:customer.id,name:customer.name}}};
@@ -505,7 +532,7 @@ Deno.serve(async req=>{
   const recent=await api(query(table,{customer_id:"eq."+customer.id,created_at:"gte."+new Date(Date.now()-10*60*1000).toISOString(),select:"id",limit:"5"}));
   if(recent.length>=5)return err("Demasiadas solicitudes recientes. Contacta a Lewar para continuar.",429,origin);
   let computed;
-  try{computed=await computeLines(body)}catch(e){return err(e.message||"Revisa la orden.",422,origin);}
+  try{computed=await computeLines(body,await orderIvu(body,customer));if(body.taxQuote&&(!validIvu(body.taxQuote.rate)||body.taxQuote.rate!==computed.totals.ivu_percent||body.taxQuote.totalCents!==computed.totals.total_cents||body.taxQuote.source!==computed.totals.ivu_source))return err("Cambió el total o el IVU. Revisa y confirma de nuevo.",409,origin);}catch(e){return err(e.message||"Revisa la orden.",422,origin);}
   const notes=String(body.note||"").trim().slice(0,800);
   const record={
    request_key:requestKey,customer_id:customer.id,customer_name:customer.name,

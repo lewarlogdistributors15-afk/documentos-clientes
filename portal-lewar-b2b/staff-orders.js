@@ -51,6 +51,9 @@
       document.getElementById('staffOrderAuthor').textContent='Preparada por: '+context.staff.name+'. Selecciona el cliente antes de añadir productos.';
       message.textContent=selected?'Orden para: '+selected.name+(selected.clientCode?' · '+selected.clientCode:''):'Selecciona un cliente para preparar su orden. Cada cliente tiene su propio carrito.';
     }
+    taxControl.hidden=!(context?.canOverrideIvu===true&&selected);
+    taxControl.disabled=busy;
+    if(taxControl.hidden)clearTaxControl();
     const send=document.getElementById('sendOrderButton');
     if(send)send.disabled=busy||!context||(context.actorType==='staff'&&(!context.canCreateForCustomers||!selected));
     const mayManage=context?.actorType==='client'||context?.canCancelOwnOrders===true;
@@ -86,7 +89,7 @@
     try{return await request;}finally{if(loading===request)loading=null;}
   }
   async function fields(action){
-    if(!['create','list','pdf','cancel','detail','edit'].includes(action))return {};
+    if(!['create','taxQuote','list','pdf','cancel','detail','edit'].includes(action))return {};
     const state=await ensure();
     if(state.actorType!=='staff')return {};
     if(!state.canCreateForCustomers)throw Error('Tu acceso no está habilitado para crear órdenes a nombre de clientes.');
@@ -113,6 +116,13 @@
   // Install the same order flow for the hosted page and the custom-domain HTML.
   const originalApi=window.lewarOrderApi,originalAdd=window.addQuantity;
   const originalView=window.showView,originalCart=window.renderCart;
+  const taxControl=document.createElement('fieldset');taxControl.hidden=true;taxControl.className='panel';
+  taxControl.innerHTML='<legend>IVU de esta orden</legend><label>Selecciona tasa <select id="orderTaxRate"><option value="">Usar perfil fiscal del cliente</option><option value="11.5">11.5 %</option><option value="10.5">10.5 %</option></select></label> <label id="orderTaxReasonLabel" hidden>Motivo del cambio <input id="orderTaxReason" maxlength="200" autocomplete="off"></label>';
+  document.getElementById('cartTotals')?.parentElement?.insertBefore(taxControl,document.getElementById('cartTotals'));
+  const taxRate=taxControl.querySelector('#orderTaxRate'),taxReason=taxControl.querySelector('#orderTaxReason');
+  taxRate.onchange=()=>{taxControl.querySelector('#orderTaxReasonLabel').hidden=!taxRate.value;if(!taxRate.value)taxReason.value='';};
+  function clearTaxControl(){taxRate.value='';taxRate.onchange();}
+  select.addEventListener('change',()=>{if(!busy)clearTaxControl();});
   window.showView=function(view,button){
     if(view==='manageOrders'&&!(context?.actorType==='client'||context?.canCancelOwnOrders===true))return;
     originalView(view,button);
@@ -127,6 +137,7 @@
   window.renderCart=function(){
     const result=originalCart();
     for(const row of node('cartTotals').querySelectorAll('.discount'))row.remove();
+    for(const row of node('cartTotals').querySelectorAll('.sumrow span'))if(/^IVU/.test(row.textContent))row.textContent='IVU provisional · se valida antes de enviar';
     return result;
   };
   window.lewarOrderApi=async (action,provided={})=>originalApi(action,{...provided,...await fields(action)});
@@ -209,12 +220,12 @@
       const price=p?unitPriceFor(p,line.quantity):line.unit_cents/100;
       return sum+(Number.isSafeInteger(line.quantity)&&line.quantity>0?Math.round(price*100)*line.quantity:0);
     },0);
-    const ivu=Math.round(cents*115/1000);
+    const ivu=Math.round(cents*Math.round(editing.ivuPercent*10)/1000);
     return {subtotal:cents/100,ivu:ivu/100,total:(cents+ivu)/100};
   }
   function renderEditTotals(){
     const totals=editTotals();
-    node('orderEditTotals').innerHTML='<div>Subtotal estimado <b>'+money(totals.subtotal)+'</b></div><div>IVU (11.5 %) <b>'+money(totals.ivu)+'</b></div><div>Total estimado <b>'+money(totals.total)+'</b></div>';
+    node('orderEditTotals').innerHTML='<div>Subtotal estimado <b>'+money(totals.subtotal)+'</b></div><div>IVU ('+esc(String(editing.ivuPercent))+' %) <b>'+money(totals.ivu)+'</b></div><div>Total estimado <b>'+money(totals.total)+'</b></div>';
   }
   function renderEditLines(){
     if(!editing)return;
@@ -294,32 +305,41 @@
     if(lewarOrderSending||busy)return;
     const entries=Object.entries(cart);
     if(!entries.length){alert('El carrito está vacío.');return;}
-    let totals,customerFields;
-    try{customerFields=await fields('create');totals=calculateOrderTotals();}catch(error){alert(error.message);return;}
-    const customerName=selected?.name||CLIENTS[currentKey].name;
-    if(!confirm('CONFIRMAR SOLICITUD DE PEDIDO\n\nCliente: '+customerName+'\nSubtotal: '+money(totals.subtotal)+
-      '\nIVU estimado (11.5%): '+money(totals.ivu)+'\nTOTAL: '+money(totals.total)+
-      '\n\nLa orden se guardará a nombre de este cliente y se notificará al equipo de Lewar. Tendrás 15 minutos para hacer cambios; después llama al 787-690-9715.'))return;
+    const items=entries.map(([sku,quantity])=>({sku,quantity}));
     const note=document.getElementById('orderNotes')?.value?.trim()||'';
     const customerConfirmationEmail=(document.getElementById('customerConfirmationEmail')?.value||'').trim().toLowerCase();
     if(customerConfirmationEmail){
       if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerConfirmationEmail)){alert('Revisa el correo de confirmación.');return;}
       if(!document.getElementById('customerEmailConsent')?.checked){alert('Confirma que la dirección de correo ingresada es correcta.');return;}
     }
-    const items=entries.map(([sku,quantity])=>({sku,quantity}));
-    const fingerprint=JSON.stringify({items,note,customerConfirmationEmail,customerId:customerFields.customerId||null});
+    let customerFields,quote;
+    const override=context?.canOverrideIvu===true&&taxRate.value?{rate:Number(taxRate.value),reason:taxReason.value.trim()}:null;
+    const taxInput=override?{ivuOverride:override}:{};
+    const button=document.getElementById('sendOrderButton');
+    try{
+      customerFields=await fields('taxQuote');
+      lewarOrderSending=true;busy=true;update();
+      quote=await window.lewarOrderApi('taxQuote',{items,...taxInput});
+    }catch(error){alert(error.message);return;}
+    finally{lewarOrderSending=false;busy=false;update();}
+    const customerName=selected?.name||CLIENTS[currentKey].name;
+    const taxLabel=quote.source==='legacy_provisional'?'IVU provisional, pendiente de validar al facturar':'IVU';
+    if(!confirm('CONFIRMAR SOLICITUD DE PEDIDO\n\nCliente: '+customerName+'\nSubtotal: '+money(quote.subtotalCents/100)+
+      '\n'+taxLabel+' ('+quote.rate+'%): '+money(quote.ivuCents/100)+'\nTOTAL: '+money(quote.totalCents/100)))return;
+    const taxQuote={rate:quote.rate,source:quote.source,totalCents:quote.totalCents};
+    const fingerprint=JSON.stringify({items,note,customerConfirmationEmail,customerId:customerFields.customerId||null,taxInput,taxQuote});
     let pending;try{pending=JSON.parse(sessionStorage.getItem('lewar-order-pending')||'null')}catch{}
     const requestKey=pending?.fingerprint===fingerprint&&pending?.key?pending.key:crypto.randomUUID();
     sessionStorage.setItem('lewar-order-pending',JSON.stringify({fingerprint,key:requestKey}));
     lewarOrderSending=true;busy=true;update();
-    const button=document.getElementById('sendOrderButton');if(button)button.textContent='Registrando pedido…';
+    if(button)button.textContent='Registrando pedido…';
     try{
-      const result=await window.lewarOrderApi('create',{requestKey,items,note,customerConfirmationEmail});
+      const result=await window.lewarOrderApi('create',{requestKey,items,note,customerConfirmationEmail,taxQuote,...taxInput});
       if(!result.saved)throw Error('El pedido no pudo confirmarse.');
       sessionStorage.removeItem('lewar-order-pending');
       orders.unshift({id:result.reference,serverId:result.id,date:new Date().toLocaleDateString('es-PR'),total:result.totalCents/100,
         status:'Pendiente de facturar',emailStatus:result.emailStatus,agingSyncStatus:result.agingSyncStatus||'pending'});
-      cart={};window.saveCart();updateCartBubble();renderCart();renderOrders();showView('orders');
+      clearTaxControl();cart={};window.saveCart();updateCartBubble();renderCart();renderOrders();showView('orders');
       if(result.pdfBase64)lewarDownloadB64PDF(result.pdfBase64,result.reference+'.pdf');
       const aging=result.agingSyncStatus==='synced'?'Registrada como pendiente de facturar.':'La sincronización con el aging está pendiente; la orden quedó guardada.';
       const notice=result.emailStatus==='sent'?'Aviso interno aceptado.':'Aviso interno pendiente de seguimiento.';
