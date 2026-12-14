@@ -72,7 +72,7 @@ async function staffFor(body){
   p_session_token:body.sessionToken,p_device_id:body.deviceId,p_customer_id:null
  });
  if(!bootstrap?.ok||bootstrap.actor?.type!=="staff"||!bootstrap.actor.id)return null;
- const staffRows=await api(query("portal_staff_users",{id:"eq."+bootstrap.actor.id,select:"id,username,active",limit:"1"}));
+ const staffRows=await api(query("portal_staff_users",{id:"eq."+bootstrap.actor.id,select:"id,username,role,active,can_create_orders",limit:"1"}));
  const user=staffRows?.[0];
  if(!user?.active||!staffNames.has(user.username))return null;
  const roles=await api(query("lewar_b2b_staff_access",{staff_id:"eq."+user.id,select:"portal_role",limit:"1"}));
@@ -399,13 +399,14 @@ Deno.serve(async req=>{
    const staff=await staffFor(body);
    if(!staff)return err("Acceso de personal autorizado requerido.",403,origin);
    if(body.action==="staffList"){
-    const records=await api(query(TAB,{select:"id,customer_name,customer_code,created_at,totals,email_status,client_email_status,aging_sync_status,customer_email",order:"created_at.desc",limit:"100"}));
-    return json({ok:true,orders:records.map(row=>({
+    const records=await api(query(TAB,{select:"id,customer_id,customer_name,customer_code,created_at,totals,email_status,client_email_status,aging_sync_status,customer_email",order:"created_at.desc",limit:"100"}));
+    return json({ok:true,serverTime:new Date().toISOString(),orders:records.map(row=>({
      id:row.id,reference:"LG-"+row.id.slice(0,8).toUpperCase(),
-     customerName:row.customer_name,customerCode:row.customer_code||"",
+     customerId:row.customer_id,customerName:row.customer_name,customerCode:row.customer_code||"",
      totalCents:row.totals.total_cents,createdAt:row.created_at,
      emailStatus:row.email_status,clientEmailStatus:row.client_email_status,
-     agingSyncStatus:row.aging_sync_status,hasClientEmail:!!row.customer_email,status:orderStatus(row)
+     agingSyncStatus:row.aging_sync_status,hasClientEmail:!!row.customer_email,status:orderStatus(row),
+     canEdit:staff.can_create_orders===true&&canEditOrder(row,{orderingStaff:staff}),editDeadline:editDeadline(row)
     }))},200,origin);
    }
    if(typeof body.orderId!=="string"||!/^[a-f0-9-]{36}$/i.test(body.orderId))

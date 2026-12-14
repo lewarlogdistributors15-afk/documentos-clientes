@@ -579,17 +579,20 @@
       ordersList.innerHTML=list.length?
         '<table class="orderTable" style="min-width:850px"><thead><tr>'+
         '<th>Referencia</th><th>Cliente</th><th>Fecha</th><th>Total previsto</th>'+
-        '<th>Seguimiento aging</th><th>Notificación</th><th>PDF</th></tr></thead><tbody>'+
+        '<th>Seguimiento aging</th><th>Notificación</th><th>Documento</th></tr></thead><tbody>'+
         list.map(item=>{
           const date=new Date(item.createdAt).toLocaleDateString('es-PR',{timeZone:'America/Puerto_Rico'});
           const aging=item.status==='cancelled'?'Cancelada':item.agingSyncStatus==='synced'?'En aging · pendiente de AR':'Pendiente de sincronizar';
           const email=item.emailStatus==='sent'?'Aviso interno aceptado':'Aviso interno sin confirmar';
           const customer=item.clientEmailStatus==='sent'?' · Copia cliente aceptada':item.clientEmailStatus==='failed'?' · Copia cliente fallida':'';
+          const expired=Number.isFinite(Date.parse(item.editDeadline))&&Date.parse(item.editDeadline)<=Date.parse(payload.serverTime||new Date().toISOString());
+          const editTitle=expired?'Plazo de 15 minutos finalizado. Llama al 787-690-9715.':item.status==='cancelled'?'Orden cancelada.':'Editar la orden que preparaste dentro de los primeros 15 minutos.';
           return '<tr><td><b>'+safe(item.reference)+'</b></td>'+
             '<td>'+safe(item.customerName)+(item.customerCode?' <small>'+safe(item.customerCode)+'</small>':'')+'</td>'+
             '<td>'+safe(date)+'</td><td><b>'+orderMoney(item.totalCents)+'</b></td>'+
             '<td>'+safe(aging)+'</td><td>'+safe(email+customer)+'</td>'+
-            '<td><button class="pdfBtn" type="button" data-order-id="'+safe(item.id)+'">Descargar PDF</button></td></tr>';
+            '<td><div class="orderDocumentActions"><button class="pdfBtn" type="button" data-order-action="pdf" data-order-id="'+safe(item.id)+'">Ver PDF</button>'+
+            '<button class="editOrderBtn masterOrderEditBtn" type="button" data-order-action="edit" data-order-id="'+safe(item.id)+'" data-customer-id="'+safe(item.customerId||'')+'" aria-controls="orderEditPanel" title="'+safe(editTitle)+'"'+(item.canEdit&&!expired?'':' disabled')+'>Editar orden</button></div></td></tr>';
         }).join('')+'</tbody></table>':
         '<p class="lead">Aún no se han recibido solicitudes reales desde el Portal General.</p>';
     }catch(error){orderStatusLine('No fue posible consultar las órdenes: '+error.message,true);}
@@ -598,12 +601,17 @@
   ordersRefresh.addEventListener('click',loadOrders);
   ordersList.addEventListener('click',async event=>{
     const button=event.target.closest('[data-order-id]');
-    if(!button||!mayViewOrders())return;
+    if(!button||button.disabled||!mayViewOrders())return;
     button.disabled=true;
     try{
-      const result=await window.lewarOrderApi('staffPdf',{orderId:button.dataset.orderId});
-      window.lewarDownloadB64PDF(result.pdfBase64,result.reference+'.pdf');
-    }catch(error){orderStatusLine('No se pudo descargar el PDF: '+error.message,true);}
+      if(button.dataset.orderAction==='edit'){
+        if(!window.LewarStaffOrders?.editFromMaster)throw Error('Actualiza la página para cargar el editor de órdenes.');
+        await window.LewarStaffOrders.editFromMaster(button.dataset.orderId,button.dataset.customerId);
+      }else{
+        const result=await window.lewarOrderApi('staffPdf',{orderId:button.dataset.orderId});
+        window.lewarDownloadB64PDF(result.pdfBase64,result.reference+'.pdf');
+      }
+    }catch(error){orderStatusLine((button.dataset.orderAction==='edit'?'No se pudo editar la orden: ':'No se pudo descargar el PDF: ')+error.message,true);}
     finally{button.disabled=false;}
   });
   function orderPermissions(){
@@ -624,5 +632,5 @@
       loadDriveDraft(false);
     }
   }
-  window.LewarMaster={open:openCombined,permissions:combinedPermissions};
+  window.LewarMaster={open:openCombined,permissions:combinedPermissions,refreshOrders:loadOrders};
 })();

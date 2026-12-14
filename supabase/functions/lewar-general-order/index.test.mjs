@@ -23,6 +23,7 @@ function setup({username='ksola',role='admin',enabled=true,active=true,actor='st
     if(path==='rpc/portal_access_bootstrap')value=bootstrapOk?{ok:true,actor:{type:actor,id:actor==='client'?alice:staffId},customers}:{ok:false,error:'Session expired'};
     else if(path==='portal_staff_users')value=[{id:staffId,username,display_name:({ksola:'Karla Solá',ldonate:'Luis Donate',etorres:'Emmanuel Torres'})[username]||username,role,active,can_create_orders:enabled}];
     else if(path==='lewar_b2b_owner')value=ownerId?[{staff_id:ownerId}]:[];
+    else if(path==='lewar_b2b_staff_access')value=[{portal_role:role==='admin'?'admin':'catalog'}];
     else if(path==='portal_client_customers'){
       const id=uri.searchParams.get('id')?.replace('eq.','');
       value=[{id,name:id===alice?'Cliente Uno':'Cliente Dos',client_code:id===alice?'01':'02',active:customerActive}];
@@ -36,7 +37,7 @@ function setup({username='ksola',role='admin',enabled=true,active=true,actor='st
       }
       else if(uri.searchParams.has('request_key'))value=existing?[existing]:[];
       else if(uri.searchParams.has('created_at'))value=[];
-      else value=stored&&uri.searchParams.get('customer_id')==='eq.'+stored.customer_id?[stored]:[];
+      else value=stored&&(!uri.searchParams.has('customer_id')||uri.searchParams.get('customer_id')==='eq.'+stored.customer_id)?[stored]:[];
     }else if(path==='lewar_stock_snapshot')value=[{as_of:'2026-12-08',items:[{sku:'NTW4519JW',portal:true,onHand:50}],portal_sale_items:[{sku:'NTW4519JW',cents:40000}]}];
     else if(['lewar_b2b_product_edits','lewar_b2b_promo_offers','lewar_b2b_customer_edits'].includes(path))value=[];
     else throw Error('Unexpected request: '+url);
@@ -267,5 +268,17 @@ test('a previously accepted change can finish syncing after the deadline without
  const result=await app.request({action:'edit',orderId,expectedRevision:0});
  assert.equal(result.status,200);assert.equal(app.order.lines[0].quantity,2);assert.equal(app.order.created_at,order.created_at);
  assert.equal(result.body.order.canEdit,false);
+});
+
+test('the master list supplies the order customer and author-specific edit permission',async()=>{
+ const own=setup({order:ownedOrder()});
+ const result=await own.request({action:'staffList'});
+ assert.equal(result.status,200);assert.equal(result.body.orders[0].customerId,alice);
+ assert.equal(result.body.orders[0].canEdit,true);assert.ok(result.body.orders[0].editDeadline);
+ const other=ownedOrder();other.totals.created_by_staff.id=bob;
+ assert.equal((await setup({order:other}).request({action:'staffList'})).body.orders[0].canEdit,false);
+ const expired=ownedOrder();expired.created_at=new Date(Date.now()-16*60000).toISOString();
+ assert.equal((await setup({order:expired}).request({action:'staffList'})).body.orders[0].canEdit,false);
+ assert.equal((await setup({username:'vcruz',role:'billing',order:ownedOrder()}).request({action:'staffList'})).body.orders[0].canEdit,false);
 });
 

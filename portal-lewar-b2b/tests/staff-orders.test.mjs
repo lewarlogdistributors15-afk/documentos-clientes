@@ -98,6 +98,9 @@ function mockDocument(initialView='home',mobile=false){
 
 function setup(reply=()=>Promise.resolve(structuredClone(staffContext)),options={}){
   const {document,nodes,visible,showView}=mockDocument(options.view,options.mobile);
+  const master=document.createElement('section');master.id='view-master';master.className=options.view==='master'?'':'hidden';
+  master.innerHTML='<div id="masterOrdersPanel"><p id="masterOrdersStatus"></p><div id="masterOrdersList"></div></div>';
+  document.querySelector('main.content').appendChild(master);
   const storage=new Map(),alerts=[],requests=[],confirmations=[],cancellations=[],navigations=[],contextRequests=[];
   let sessionToken='test-token';
   const context=vm.createContext({document,localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
@@ -258,6 +261,30 @@ test('changing the staff customer closes the previous order editor',async()=>{
  const detail=editableFixture(),app=setup(undefined,{list:()=>({orders:[detail]}),detail:async()=>({order:detail})});
  await app.api.ensure();app.choose('one');await app.context.refreshServerOrders();await app.api.edit('own-order');
  app.choose('two');assert.equal(app.nodes.get('orderEditPanel').hidden,true);
+});
+
+test('the master-panel edit action opens the row customer inline and keeps the selected customer cart',async()=>{
+ const detail=editableFixture(),detailCalls=[];let refreshed=0;
+ const app=setup(undefined,{view:'master',detail:async payload=>{detailCalls.push(payload);return{order:detail}},edit:async()=>({saved:true})});
+ await app.api.ensure();app.choose('two');app.context.cart={NTW4519JW:5};
+ app.context.LewarMaster={refreshOrders:async()=>{refreshed++}};
+ assert.equal(await app.api.editFromMaster('own-order','one'),true);
+ assert.equal(detailCalls[0].customerId,'one');assert.equal(app.api.customerName(),'Cliente Dos');
+ assert.equal(app.nodes.get('orderEditPanel').parentElement.id,'masterOrdersPanel');
+ assert.equal(app.visible(app.nodes.get('orderEditPanel')),true);
+ assert.deepEqual(app.navigations,[]);
+ app.api.setQuantity('NTW4519JW','2');await app.api.saveEdit();
+ assert.equal(app.requests[0].customerId,'one');assert.equal(app.context.cart.NTW4519JW,5);
+ assert.equal(refreshed,1);assert.match(app.nodes.get('masterOrdersStatus').textContent,/Cambios guardados/);
+});
+test('master editing uses the server permission and blocks unauthorized customer rows',async()=>{
+ const detail={...editableFixture(),canEdit:false};
+ const app=setup(undefined,{view:'master',detail:async()=>({order:detail})});await app.api.ensure();
+ await assert.rejects(app.api.editFromMaster('own-order','one'),/ya no admite cambios/);
+ assert.equal(app.nodes.get('orderEditPanel').hidden,true);
+ await assert.rejects(app.api.editFromMaster('own-order','unknown'),/no tiene permiso/);
+ const client=setup(async()=>({actorType:'client',canCreateForCustomers:false}));await client.api.ensure();
+ await assert.rejects(client.api.editFromMaster('own-order','one'),/no tiene permiso/);
 });
 
 for(const mobile of [false,true]){

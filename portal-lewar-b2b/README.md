@@ -20,6 +20,8 @@ La pestaña «Gestionar órdenes» permite a los clientes editar los pedidos de 
 
 `supabase/portal_order_edit_window.sql` agrega al espejo de Finanzas las columnas de revisión y reintento. No cambia permisos ni datos de facturas.
 
+El listado de órdenes del Panel maestro muestra «Editar orden» junto a «Ver PDF». El editor se abre dentro del mismo panel con el cliente de esa fila, sin cambiar el carrito seleccionado, y actualiza el listado al guardar. El permiso y el plazo se validan en el servidor; fuera de ellos el botón permanece visible y deshabilitado.
+
 `node --test supabase/functions/lewar-general-order/index.test.mjs supabase/functions/portal-order-aging-sync/index.test.mjs portal-lewar-b2b/tests/staff-orders.test.mjs portal-lewar-b2b/tests/account-client.test.mjs`
 
 `node --test portal-lewar-b2b/tests/account.test.mjs`

@@ -257,22 +257,26 @@
       editing.lines.map(line=>'<tr><td><b>'+esc(line.sku)+'</b></td><td><input class="orderEditQuantity" type="number" min="1" max="99" step="1" value="'+esc(line.quantity)+'" data-sku="'+esc(line.sku)+'" onchange="LewarStaffOrders.setQuantity(this.dataset.sku,this.value)"></td><td><button type="button" class="secondary" data-sku="'+esc(line.sku)+'" onclick="LewarStaffOrders.removeModel(this.dataset.sku)">Quitar</button></td></tr>').join('')+'</tbody></table>';
     editModelOptions();renderEditTotals();update();
   }
-  async function openEditor(id){
+  async function openEditor(id,masterCustomerId=null){
     if(busy||lewarOrderSending||currentKey!=='connected')return;
     const order=orders.find(item=>item.serverId===id);
-    if(!order?.canEdit||!deadlineOpen(order))return;
+    if(!masterCustomerId&&(!order?.canEdit||!deadlineOpen(order)))return;
     const version=revision;busy=true;update();
     try{
-      const result=await window.lewarOrderApi('detail',{orderId:id});
+      const result=masterCustomerId?await originalApi('detail',{orderId:id,customerId:masterCustomerId}):await window.lewarOrderApi('detail',{orderId:id});
       if(version!==revision||currentKey!=='connected')return;
       if(!result.order?.canEdit)throw Error('Esta orden ya no admite cambios por el portal. Llama al 787-690-9715.');
       if(Number.isFinite(Date.parse(result.serverTime)))serverOffset=Date.parse(result.serverTime)-Date.now();
-      editing={...result.order,lines:result.order.lines.map(line=>({...line}))};
+      editing={...result.order,customerId:masterCustomerId||selected?.id||null,fromMaster:!!masterCustomerId,lines:result.order.lines.map(line=>({...line}))};
+      const destination=masterCustomerId?node('masterOrdersPanel'):manageSection;
+      destination.insertBefore(node('orderEditPanel'),masterCustomerId?node('masterOrdersList'):node('manageOrdersWrap'));
       node('orderEditNote').value=editing.note||'';node('orderEditSearch').value='';
       node('orderEditTitle').textContent='Editar '+editing.reference+' · '+editing.customerName;
       node('orderEditStatus').textContent='';node('orderEditPanel').hidden=false;
-      originalView('manageOrders',manageNav);renderEditLines();
-    }catch(error){if(version===revision)alert(error.message);}
+      if(!masterCustomerId)originalView('manageOrders',manageNav);
+      renderEditLines();node('orderEditPanel').scrollIntoView?.({behavior:'smooth',block:'start'});
+      return true;
+    }catch(error){if(masterCustomerId)throw error;if(version===revision)alert(error.message);}
     finally{if(version===revision){busy=false;update();window.renderOrders();}}
   }
   async function saveEdit(){
@@ -290,17 +294,25 @@
     sessionStorage.setItem(storageKey,JSON.stringify({fingerprint,key:changeKey}));
     const version=revision;busy=true;update();node('orderEditStatus').textContent='Guardando cambios de la orden…';
     try{
-      const result=await window.lewarOrderApi('edit',{orderId:editing.id,expectedRevision:editing.revision,changeKey,items,note});
+      const result=await originalApi('edit',{orderId:editing.id,customerId:editing.customerId||undefined,expectedRevision:editing.revision,changeKey,items,note});
       if(version!==revision||currentKey!=='connected')return;
       if(!result.saved)throw Error('No se pudo confirmar el cambio.');
-      const reference=editing.reference;sessionStorage.removeItem(storageKey);closeEditor();
-      await window.refreshServerOrders();
+      const reference=editing.reference,fromMaster=editing.fromMaster;sessionStorage.removeItem(storageKey);closeEditor();
+      if(fromMaster){await window.LewarMaster?.refreshOrders?.();node('masterOrdersStatus').textContent='Cambios guardados en '+reference+'. Ya puedes ver el PDF actualizado.';}
+      else await window.refreshServerOrders();
       node('ordersStatus').textContent='Cambios guardados en '+reference+'. Ya puedes descargar el PDF actualizado.';
       node('manageOrdersStatus').textContent='Cambios guardados en '+reference+'. Ya puedes descargar el PDF actualizado.';
     }catch(error){if(version===revision)node('orderEditStatus').textContent=error.message+' Tu edición se conserva.';}
     finally{if(version===revision){busy=false;update();window.renderOrders();}}
   }
   window.LewarStaffOrders.edit=openEditor;
+  window.LewarStaffOrders.editFromMaster=async(id,customerId)=>{
+    if(busy||lewarOrderSending||currentKey!=='connected')return;
+    const state=await ensure();
+    if(!state.canCancelOwnOrders||!state.customers?.some(customer=>customer.id===customerId))
+      throw Error('Tu cuenta no tiene permiso para editar esta orden.');
+    return openEditor(id,customerId);
+  };
   window.LewarStaffOrders.saveEdit=saveEdit;
   window.LewarStaffOrders.setQuantity=(sku,value)=>{
     if(!editing||busy)return;const line=editing.lines.find(item=>item.sku===sku);if(line){line.quantity=Number(value);renderEditTotals();}
