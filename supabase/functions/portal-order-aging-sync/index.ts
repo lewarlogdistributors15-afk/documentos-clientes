@@ -64,7 +64,14 @@ Deno.serve(async req=>{
  try{
   const raw=await req.text();
   if(raw.length>30000)return reply({ok:false,error:"Too large"},413);
-  const body=JSON.parse(raw),payload=normalize(body);
+  const body=JSON.parse(raw);
+  if(body?.action==="statuses"){
+   if(!Array.isArray(body.orderIds)||body.orderIds.length<1||body.orderIds.length>100||!body.orderIds.every(validUuid))
+    return reply({ok:false,error:"Invalid order IDs"},400);
+   const params=new URLSearchParams({source_order_id:"in.("+[...new Set(body.orderIds)].join(",")+")",select:"source_order_id,status,invoice_number,invoiced_at",limit:"100"});
+   return reply({ok:true,orders:await database("portal_order_pipeline?"+params)});
+  }
+  const payload=normalize(body);
   const path="portal_order_pipeline?source_order_id=eq."+payload.source_order_id;
   const select="&select=*&limit=1";
   const existing=await database(path+select);
@@ -79,7 +86,11 @@ Deno.serve(async req=>{
    const replay=row=>row?.source_revision===expected+1&&row.source_change_key===changeKey&&row.source_totals;
    if(replay(current))return answer(current,true);
    const age=Date.now()-Date.parse(payload.source_created_at);
-   if(body.action==="changeStatus"||age<0||age>=15*60*1000)
+   const manager=body.managementActor,editor=body.totals.last_edited_by;
+   // The ingest key authenticates the portal server; only it supplies this canonical manager identity.
+   const managementOverride=body.action==="update"&&manager?.scope==="master_order_edit"&&manager.role==="admin"&&
+    ["etorres","ksola"].includes(manager.username)&&validUuid(manager.id)&&editor?.type==="staff"&&editor.id===manager.id&&editor.username===manager.username;
+   if(body.action==="changeStatus"||age<0||!managementOverride&&age>=15*60*1000)
     return reply({ok:false,error:"Edit window expired. Call 787-690-9715."},410);
    if(current&&(current.status!=="pending_invoice"||current.invoice_number||current.invoiced_at||current.source_revision!==expected))
     return reply({ok:false,error:"Order changed or invoiced"},409);
@@ -90,7 +101,7 @@ Deno.serve(async req=>{
        !Number.isFinite(Date.parse(body.totals.cancelled_at)))return reply({ok:false,error:"Invalid cancellation author"},403);
    }else{
     const editor=body.totals.last_edited_by,author=body.totals.created_by_staff;
-    if(!validUuid(editor?.id)||!(editor.type==="client"&&editor.id===body.customerId||
+    if(!validUuid(editor?.id)||!(managementOverride||editor.type==="client"&&editor.id===body.customerId||
       editor.type==="staff"&&editor.username==="ksola"&&author?.id===editor.id&&author.username==="ksola"))
      return reply({ok:false,error:"Invalid edit author"},403);
    }

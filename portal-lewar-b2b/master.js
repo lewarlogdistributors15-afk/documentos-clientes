@@ -582,11 +582,12 @@
         '<th>Seguimiento aging</th><th>Notificación</th><th>Documento</th></tr></thead><tbody>'+
         list.map(item=>{
           const date=new Date(item.createdAt).toLocaleDateString('es-PR',{timeZone:'America/Puerto_Rico'});
-          const aging=item.status==='cancelled'?'Cancelada':item.agingSyncStatus==='synced'?'En aging · pendiente de AR':'Pendiente de sincronizar';
+          const aging=item.status==='invoiced'?'Facturada':item.status==='cancelled'?'Cancelada':item.agingSyncStatus==='synced'?'En aging · pendiente de AR':'Pendiente de sincronizar';
           const email=item.emailStatus==='sent'?'Aviso interno aceptado':'Aviso interno sin confirmar';
           const customer=item.clientEmailStatus==='sent'?' · Copia cliente aceptada':item.clientEmailStatus==='failed'?' · Copia cliente fallida':'';
-          const expired=Number.isFinite(Date.parse(item.editDeadline))&&Date.parse(item.editDeadline)<=Date.parse(payload.serverTime||new Date().toISOString());
-          const editTitle=expired?'Plazo de 15 minutos finalizado. Llama al 787-690-9715.':item.status==='cancelled'?'Orden cancelada.':'Editar la orden que preparaste dentro de los primeros 15 minutos.';
+          const expired=!item.managementOverride&&Number.isFinite(Date.parse(item.editDeadline))&&Date.parse(item.editDeadline)<=Date.parse(payload.serverTime||new Date().toISOString());
+          const editTitle=item.status==='invoiced'?'La orden ya está facturada.':item.status==='cancelled'?'Orden cancelada.':
+            expired?'Plazo de 15 minutos finalizado. Llama al 787-690-9715.':item.managementOverride?'Editar orden pendiente desde administración.':'Edición disponible para Emmanuel y Karla desde el Panel maestro.';
           return '<tr><td><b>'+safe(item.reference)+'</b></td>'+
             '<td>'+safe(item.customerName)+(item.customerCode?' <small>'+safe(item.customerCode)+'</small>':'')+'</td>'+
             '<td>'+safe(date)+'</td><td><b>'+orderMoney(item.totalCents)+'</b></td>'+

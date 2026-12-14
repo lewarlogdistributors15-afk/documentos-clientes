@@ -224,6 +224,10 @@
   };
   function updateEditorClock(){
     if(!editing)return;
+    if(editing.managementOverride){
+      node('orderEditClock').textContent='Edición de administración: disponible mientras la orden esté pendiente de facturar.';
+      node('orderEditSave').disabled=busy;return;
+    }
     const remaining=Math.max(0,Date.parse(editing.editDeadline)-Date.now()-serverOffset);
     const seconds=Math.ceil(remaining/1000);
     node('orderEditClock').textContent=remaining>0?'Tiempo para guardar cambios: '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):
@@ -263,7 +267,7 @@
     if(!masterCustomerId&&(!order?.canEdit||!deadlineOpen(order)))return;
     const version=revision;busy=true;update();
     try{
-      const result=masterCustomerId?await originalApi('detail',{orderId:id,customerId:masterCustomerId}):await window.lewarOrderApi('detail',{orderId:id});
+      const result=masterCustomerId?await originalApi('staffDetail',{orderId:id,customerId:masterCustomerId}):await window.lewarOrderApi('detail',{orderId:id});
       if(version!==revision||currentKey!=='connected')return;
       if(!result.order?.canEdit)throw Error('Esta orden ya no admite cambios por el portal. Llama al 787-690-9715.');
       if(Number.isFinite(Date.parse(result.serverTime)))serverOffset=Date.parse(result.serverTime)-Date.now();
@@ -294,7 +298,7 @@
     sessionStorage.setItem(storageKey,JSON.stringify({fingerprint,key:changeKey}));
     const version=revision;busy=true;update();node('orderEditStatus').textContent='Guardando cambios de la orden…';
     try{
-      const result=await originalApi('edit',{orderId:editing.id,customerId:editing.customerId||undefined,expectedRevision:editing.revision,changeKey,items,note});
+      const result=await originalApi(editing.fromMaster?'staffEdit':'edit',{orderId:editing.id,customerId:editing.customerId||undefined,expectedRevision:editing.revision,changeKey,items,note});
       if(version!==revision||currentKey!=='connected')return;
       if(!result.saved)throw Error('No se pudo confirmar el cambio.');
       const reference=editing.reference,fromMaster=editing.fromMaster;sessionStorage.removeItem(storageKey);closeEditor();
@@ -309,7 +313,7 @@
   window.LewarStaffOrders.editFromMaster=async(id,customerId)=>{
     if(busy||lewarOrderSending||currentKey!=='connected')return;
     const state=await ensure();
-    if(!state.canCancelOwnOrders||!state.customers?.some(customer=>customer.id===customerId))
+    if(!state.canManageOrders||!state.customers?.some(customer=>customer.id===customerId))
       throw Error('Tu cuenta no tiene permiso para editar esta orden.');
     return openEditor(id,customerId);
   };

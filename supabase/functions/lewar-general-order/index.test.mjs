@@ -10,7 +10,7 @@ const staffId='33333333-3333-4333-8333-333333333333';
 const orderId='44444444-4444-4444-8444-444444444444';
 const auth={sessionToken:'a'.repeat(64),deviceId:'test-device-12345678901234567890'};
 
-function setup({username='ksola',role='admin',enabled=true,active=true,actor='staff',customerActive=true,ownerId=null,bootstrapOk=true,existing=null,order=null,syncFailure=null,syncRecovery=null}={}){
+function setup({username='ksola',role='admin',enabled=true,active=true,actor='staff',customerActive=true,ownerId=null,bootstrapOk=true,existing=null,order=null,syncFailure=null,syncRecovery=null,financeStatus='pending_invoice',financeInvoice=null,financeReadFail=false}={}){
   let handler;
   let stored=structuredClone(order);
   const writes=[],calls=[],syncRequests=[];
@@ -43,10 +43,10 @@ function setup({username='ksola',role='admin',enabled=true,active=true,actor='st
     else throw Error('Unexpected request: '+url);
     return Response.json(value);
   };
-  const context=vm.createContext({URLSearchParams,Response,Request,AbortSignal,Intl,Date,Uint8Array,btoa,console,fetch,syncRequests,syncFailure,syncRecovery,
+  const context=vm.createContext({URLSearchParams,Response,Request,AbortSignal,Intl,Date,Uint8Array,btoa,console,fetch,syncRequests,syncFailure,syncRecovery,financeStatus,financeInvoice,financeReadFail,
     Deno:{env:{get:key=>key==='SUPABASE_URL'?'https://test.invalid':'test-secret'},serve:fn=>{handler=fn;}}});
   vm.runInContext(source,context);
-  vm.runInContext('createPdf=async()=>new Uint8Array([1,2]);syncAging=async(order,action)=>{syncRequests.push({order,action});if(action==="changeStatus"&&syncRecovery)return {ok:true,order:syncRecovery};if(syncFailure||action==="changeStatus"){const error=Error(syncFailure?.message||"Llama al 787-690-9715");error.status=syncFailure?.status||410;throw error;}return {ok:true,order:{lines:order.lines,totals:order.totals,note:order.note}}};sendEmail=async()=>"mock-email";sendClientConfirmation=async()=>({skipped:true});',context);
+  vm.runInContext('createPdf=async()=>new Uint8Array([1,2]);orderPipelineStates=async ids=>{if(financeReadFail)throw Error("Finance unavailable");return new Map(ids.map(id=>[id,{status:financeStatus,invoice_number:financeInvoice,invoiced_at:financeInvoice?"2026-12-14T15:00:00Z":null}]))};syncAging=async(order,action,change)=>{syncRequests.push({order,action,change});if(action==="changeStatus"&&syncRecovery)return {ok:true,order:syncRecovery};if(syncFailure||action==="changeStatus"){const error=Error(syncFailure?.message||"Llama al 787-690-9715");error.status=syncFailure?.status||410;throw error;}return {ok:true,order:{lines:order.lines,totals:order.totals,note:order.note}}};sendEmail=async()=>"mock-email";sendClientConfirmation=async()=>({skipped:true});',context);
   const request=async fields=>{
     const response=await handler(new Request('https://test.invalid/functions/v1/lewar-general-order',{method:'POST',headers:{Origin:'https://www.lewardistributors.com','Content-Type':'application/json'},body:JSON.stringify({...auth,changeKey:'66666666-6666-4666-8666-666666666666',...fields})}));
     return {status:response.status,body:await response.json()};
@@ -270,15 +270,49 @@ test('a previously accepted change can finish syncing after the deadline without
  assert.equal(result.body.order.canEdit,false);
 });
 
-test('the master list supplies the order customer and author-specific edit permission',async()=>{
+test('the master list allows managers to edit pending orders regardless of age or original author',async()=>{
  const own=setup({order:ownedOrder()});
  const result=await own.request({action:'staffList'});
  assert.equal(result.status,200);assert.equal(result.body.orders[0].customerId,alice);
- assert.equal(result.body.orders[0].canEdit,true);assert.ok(result.body.orders[0].editDeadline);
+ assert.equal(result.body.orders[0].canEdit,true);assert.equal(result.body.orders[0].editDeadline,null);
  const other=ownedOrder();other.totals.created_by_staff.id=bob;
- assert.equal((await setup({order:other}).request({action:'staffList'})).body.orders[0].canEdit,false);
+ assert.equal((await setup({order:other}).request({action:'staffList'})).body.orders[0].canEdit,true);
  const expired=ownedOrder();expired.created_at=new Date(Date.now()-16*60000).toISOString();
- assert.equal((await setup({order:expired}).request({action:'staffList'})).body.orders[0].canEdit,false);
+ assert.equal((await setup({order:expired}).request({action:'staffList'})).body.orders[0].canEdit,true);
  assert.equal((await setup({username:'vcruz',role:'billing',order:ownedOrder()}).request({action:'staffList'})).body.orders[0].canEdit,false);
+});
+
+for(const [username,ownerId] of [['ksola',null],['etorres',staffId]]){
+ test(username+' can edit an old pending order through the verified master action',async()=>{
+  const order=ownedOrder();order.created_at='2026-11-13T15:00:00Z';order.totals.created_by_staff.id=bob;
+  const app=setup({username,ownerId,order});
+  const detail=await app.request({action:'staffDetail',orderId,customerId:alice});
+  assert.equal(detail.status,200);assert.equal(detail.body.order.canEdit,true);assert.equal(detail.body.order.managementOverride,true);
+  const result=await app.request({action:'staffEdit',orderId,customerId:alice,expectedRevision:0,items:[{sku:'NTW4519JW',quantity:2}]});
+  assert.equal(result.status,200);assert.equal(app.order.lines[0].quantity,2);assert.equal(app.order.created_at,order.created_at);
+  assert.equal(app.order.totals.last_edited_by.username,username);assert.equal(app.order.totals.last_edited_by.scope,'administration');
+  assert.equal(app.syncRequests[0].change.managementActor.username,username);
+ });
+}
+test('master editing remains unavailable to clients, sellers, billing and a forged owner',async()=>{
+ for(const options of [{actor:'client'},{username:'ldonate',role:'seller'},{username:'vcruz',role:'billing'},{username:'etorres',ownerId:null},{active:false}]){
+  const app=setup({...options,order:ownedOrder()});
+  assert.equal((await app.request({action:'staffEdit',orderId,customerId:alice,expectedRevision:0,isOwner:true,managementOverride:true})).status,403);
+  assert.equal(app.calls.filter(call=>call.method==='PATCH').length,0);
+ }
+});
+test('invoice state is checked for master display and still blocks a manager update',async()=>{
+ const app=setup({order:ownedOrder(),financeStatus:'invoiced',financeInvoice:'AR-123',syncFailure:{status:409,message:'Already invoiced'}});
+ const list=await app.request({action:'staffList'});assert.equal(list.body.orders[0].canEdit,false);assert.equal(list.body.orders[0].status,'invoiced');
+ const detail=await app.request({action:'staffDetail',orderId,customerId:alice});assert.equal(detail.body.order.canEdit,false);
+ assert.equal((await app.request({action:'staffEdit',orderId,customerId:alice,expectedRevision:0,items:[{sku:'NTW4519JW',quantity:2}]})).status,409);
+ assert.equal(app.calls.filter(call=>call.method==='PATCH').length,0);
+ const unavailable=setup({order:ownedOrder(),financeReadFail:true});assert.equal((await unavailable.request({action:'staffList'})).status,503);
+});
+test('a forged management flag does not change the client 15-minute rule',async()=>{
+ const order=ownedOrder();order.created_at='2026-11-13T15:00:00Z';
+ const app=setup({actor:'client',order});
+ assert.equal((await app.request({action:'edit',orderId,expectedRevision:0,managementOverride:true,managementActor:{username:'etorres'}})).status,410);
+ assert.equal(app.calls.filter(call=>call.method==='PATCH').length,0);
 });
 

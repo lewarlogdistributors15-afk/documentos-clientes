@@ -33,8 +33,8 @@ function setup({status='pending_invoice',invoice=null,missing=false,race=false}=
  };
  vm.runInNewContext(source,{URLSearchParams,Response,Request,AbortSignal,crypto:webcrypto,TextEncoder,Uint8Array,Date,console,fetch,
   Deno:{env:{get:name=>name==='SUPABASE_URL'?'https://test.invalid':'test-secret'},serve:fn=>handler=fn}});
- return {writes,get row(){return current;},async request(action='cancel',changes={}){
-  const response=await handler(new Request('https://test.invalid',{method:'POST',headers:{'x-lewar-order-sync':key},body:JSON.stringify({...envelope(),action,...changes})}));
+ return {writes,get row(){return current;},async request(action='cancel',changes={},syncKey=key){
+  const response=await handler(new Request('https://test.invalid',{method:'POST',headers:{'x-lewar-order-sync':syncKey},body:JSON.stringify({...envelope(),action,...changes})}));
   return {status:response.status,body:await response.json()};
  }};
 }
@@ -83,4 +83,31 @@ test('a client editor must match the order customer',async()=>{
  assert.equal((await app.request('update',body)).status,200);
  const other=setup();body.totals.last_edited_by.id=author.id;
  assert.equal((await other.request('update',body)).status,403);assert.equal(other.writes.length,0);
+});
+
+for(const username of ['etorres','ksola']){
+ test(username+' may update an expired pending order with a verified server-side management actor',async()=>{
+  const body=envelope();body.createdAt='2026-11-13T15:00:00Z';
+  body.totals.created_by_staff={id:'22222222-2222-4222-8222-222222222222',username:'different-author'};
+  body.totals.last_edited_by={type:'staff',id:author.id,username,scope:'administration'};
+  body.managementActor={id:author.id,username,role:'admin',scope:'master_order_edit'};
+  const app=setup();assert.equal((await app.request('update',body)).status,200);assert.equal(app.row.source_revision,1);
+  const invoiced=setup({status:'invoiced',invoice:'AR-123'});assert.equal((await invoiced.request('update',body)).status,409);assert.equal(invoiced.writes.length,0);
+ });
+}
+test('management overrides require both the server ingest key and an allowed matching staff actor',async()=>{
+ const body=envelope();body.createdAt='2026-11-13T15:00:00Z';
+ body.managementActor={id:author.id,username:'etorres',role:'admin',scope:'master_order_edit'};
+ body.totals.last_edited_by={type:'staff',id:author.id,username:'etorres'};
+ const app=setup();assert.equal((await app.request('update',body,'b'.repeat(64))).status,403);assert.equal(app.writes.length,0);
+ for(const actor of [{...body.managementActor,username:'vcruz'},{...body.managementActor,role:'seller'},{...body.managementActor,id:customerId}]){
+  assert.equal((await setup().request('update',{...body,managementActor:actor})).status,410);
+ }
+ body.totals.last_edited_by={type:'client',id:customerId};assert.equal((await setup().request('update',body)).status,410);
+});
+test('the server can read invoice states without changing pipeline entries',async()=>{
+ const app=setup({status:'invoiced',invoice:'AR-123'});
+ const result=await app.request('statuses',{orderIds:[id]});assert.equal(result.status,200);assert.equal(result.body.orders[0].status,'invoiced');
+ assert.equal(app.writes.length,0);
+ assert.equal((await app.request('statuses',{orderIds:['invalid']})).status,400);
 });

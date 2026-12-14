@@ -35,3 +35,13 @@ test('expired and unauthorized rows retain a visible disabled edit button',async
  assert.match(app.nodes.get('masterOrdersList').innerHTML,/787-690-9715[^]* disabled>Editar orden/);
  await app.click('edit');assert.equal(app.edits.length,0);
 });
+
+test('the master override keeps an old pending order enabled while invoices stay disabled',async()=>{
+ const pending={...row(),managementOverride:true,editDeadline:null,createdAt:'2026-11-13T15:00:00Z'};
+ const app=setup([pending]);await app.load();
+ assert.doesNotMatch(app.nodes.get('masterOrdersList').innerHTML,/ disabled>Editar orden/);
+ await app.click('edit');assert.equal(app.edits.length,1);
+ const invoiced=setup([{...pending,status:'invoiced',canEdit:false}]);await invoiced.load();
+ assert.match(invoiced.nodes.get('masterOrdersList').innerHTML,/ya está facturada/);
+ assert.match(invoiced.nodes.get('masterOrdersList').innerHTML,/ disabled>Editar orden/);
+});

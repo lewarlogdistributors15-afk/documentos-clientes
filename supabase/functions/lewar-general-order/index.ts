@@ -41,29 +41,30 @@ async function orderingStaff(bootstrap){
  const staff=rows?.[0];
  if(!staff?.active||staff.can_create_orders!==true)return null;
  const allowedRoles={ksola:"admin",ldonate:"seller"};
- if(Object.hasOwn(allowedRoles,staff.username)&&allowedRoles[staff.username]===staff.role)return staff;
+ if(Object.hasOwn(allowedRoles,staff.username)&&allowedRoles[staff.username]===staff.role)return {...staff,canManageOrders:staff.username==="ksola"};
  // Only the existing portal owner may use the master account to prepare customer orders.
  // Ownership is checked against the server record on every request, never a browser role.
  const owned=await api(query("lewar_b2b_owner",{staff_id:"eq."+staff.id,select:"staff_id",limit:"1"}));
- return Array.isArray(owned)&&owned.some(row=>row.staff_id===staff.id)?staff:null;
+ return Array.isArray(owned)&&owned.some(row=>row.staff_id===staff.id)?{...staff,canManageOrders:staff.username==="etorres"}:null;
 }
 function orderCustomers(bootstrap){
  return (Array.isArray(bootstrap?.customers)?bootstrap.customers:[]).filter(c=>
   c?.id&&c.name&&c.clientCode!==DEMO_CUSTOMER_CODE&&c.name!==DEMO_CUSTOMER_NAME);
 }
-async function authorized(body){
+async function authorized(body,manager=null){
  const bootstrap=await orderBootstrap(body);
  if(!bootstrap)return null;
  let id=bootstrap.actor?.id,staff=null;
  if(bootstrap.actor?.type==="staff"){
-  staff=await orderingStaff(bootstrap);
+  if(manager&&manager.id!==bootstrap.actor.id)return null;
+  staff=manager||await orderingStaff(bootstrap);
   if(!staff||typeof body.customerId!=="string"||!/^[a-f0-9-]{36}$/i.test(body.customerId)||
      !orderCustomers(bootstrap).some(c=>c.id===body.customerId))return null;
   id=body.customerId;
  }else if(bootstrap.actor?.type!=="client")return null;
  const customers=await api(query("portal_client_customers",{id:"eq."+id,select:"id,name,client_code,active",limit:"1"}));
  const customer=customers?.[0];
- return customer?.active?{...customer,orderingStaff:staff}:null;
+ return customer?.active?{...customer,orderingStaff:staff,managementOverride:!!manager}:null;
 }
 async function staffFor(body){
  if(typeof body?.sessionToken!=="string"||!/^[A-Za-z0-9_-]{32,200}$/.test(body.sessionToken)||
@@ -72,13 +73,15 @@ async function staffFor(body){
   p_session_token:body.sessionToken,p_device_id:body.deviceId,p_customer_id:null
  });
  if(!bootstrap?.ok||bootstrap.actor?.type!=="staff"||!bootstrap.actor.id)return null;
- const staffRows=await api(query("portal_staff_users",{id:"eq."+bootstrap.actor.id,select:"id,username,role,active,can_create_orders",limit:"1"}));
+ const staffRows=await api(query("portal_staff_users",{id:"eq."+bootstrap.actor.id,select:"id,username,display_name,role,active,can_create_orders",limit:"1"}));
  const user=staffRows?.[0];
  if(!user?.active||!staffNames.has(user.username))return null;
  const roles=await api(query("lewar_b2b_staff_access",{staff_id:"eq."+user.id,select:"portal_role",limit:"1"}));
  const owned=await api(query("lewar_b2b_owner",{staff_id:"eq."+user.id,select:"staff_id",limit:"1"}));
  if(!["admin","catalog"].includes(roles?.[0]?.portal_role)&&!owned?.length)return null;
- return user;
+ return {...user,canManageOrders:user.role==="admin"&&(
+  user.username==="ksola"&&roles?.[0]?.portal_role==="admin"||
+  user.username==="etorres"&&owned?.some(row=>row.staff_id===user.id))};
 }
 const orderStatus=order=>order?.totals?.order_status==="cancelled"?"cancelled":"pending_invoice";
 const EDIT_WINDOW_MS=15*60*1000;
@@ -88,10 +91,11 @@ const editDeadline=order=>new Date(Date.parse(order.created_at)+EDIT_WINDOW_MS).
 const withinEditWindow=order=>Number.isFinite(Date.parse(order?.created_at))&&Date.now()>=Date.parse(order.created_at)&&Date.now()<Date.parse(order.created_at)+EDIT_WINDOW_MS;
 function canEditIdentity(order,customer){
  const staff=customer?.orderingStaff;
- return !staff||(staff.username==="ksola"&&staff.role==="admin"&&order?.totals?.created_by_staff?.id===staff.id);
+ return customer?.managementOverride===true&&staff?.canManageOrders===true||!staff||
+  (staff.username==="ksola"&&staff.role==="admin"&&order?.totals?.created_by_staff?.id===staff.id);
 }
 function canEditOrder(order,customer){
- return canEditIdentity(order,customer)&&withinEditWindow(order)&&orderStatus(order)!=="cancelled";
+ return canEditIdentity(order,customer)&&(customer?.managementOverride===true||withinEditWindow(order))&&orderStatus(order)!=="cancelled";
 }
 function canCancelOrder(order,customer){
  const staff=customer?.orderingStaff;
@@ -101,13 +105,27 @@ function canCancelOrder(order,customer){
 function editableOrder(order,customer){
  return {id:order.id,reference:orderReference(order.id),createdAt:order.created_at,
   customerName:order.customer_name,revision:orderRevision(order),status:orderStatus(order),
-  editDeadline:editDeadline(order),canEdit:canEditOrder(order,customer),canCancel:canCancelOrder(order,customer),
+  editDeadline:customer?.managementOverride?null:editDeadline(order),managementOverride:customer?.managementOverride===true,
+  canEdit:canEditOrder(order,customer),canCancel:canCancelOrder(order,customer),
   lines:order.lines,note:order.note||"",totalCents:order.totals.total_cents};
 }
-async function syncAging(order,action="create",change={}){
+async function syncKey(){
  const secret=await api("lewar_order_sync_secret?id=eq.true&select=sync_key&limit=1");
  const key=secret?.[0]?.sync_key;
  if(typeof key!=="string"||!/^[a-f0-9]{64}$/.test(key))throw Error("Sync configuration unavailable");
+ return key;
+}
+async function orderPipelineStates(ids){
+ if(!ids.length)return new Map();
+ const response=await fetch(AGING_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json","x-lewar-order-sync":await syncKey()},
+  body:JSON.stringify({action:"statuses",orderIds:ids}),redirect:"error",signal:AbortSignal.timeout(18000)});
+ const result=await response.json().catch(()=>null);
+ if(!response.ok||!result?.ok||!Array.isArray(result.orders))throw Error("No se pudo verificar el estado de facturacion. Actualiza las ordenes.");
+ return new Map(result.orders.map(row=>[row.source_order_id,row]));
+}
+const pipelineEditable=state=>!state||state.status==="pending_invoice"&&!state.invoice_number&&!state.invoiced_at;
+async function syncAging(order,action="create",change={}){
+ const key=await syncKey();
  const payload={
   id:order.id,requestKey:order.request_key,customerId:order.customer_id,
   customerCode:order.customer_code||null,customerName:order.customer_name,
@@ -390,7 +408,7 @@ Deno.serve(async req=>{
    if(!bootstrap)return err("Debes iniciar sesion con tu PIN autorizado.",401,origin);
    const staff=await orderingStaff(bootstrap);
    return json({ok:true,actorType:bootstrap.actor?.type,
-    canCreateForCustomers:!!staff,canCancelOwnOrders:staff?.username==="ksola"&&staff.role==="admin",
+    canCreateForCustomers:!!staff,canCancelOwnOrders:staff?.username==="ksola"&&staff.role==="admin",canManageOrders:staff?.canManageOrders===true,
     staff:staff?{id:staff.id,name:staff.display_name}:null,
     customers:staff?orderCustomers(bootstrap).map(c=>({id:c.id,name:c.name,clientCode:c.clientCode||""})):[]
    },200,origin);
@@ -400,13 +418,16 @@ Deno.serve(async req=>{
    if(!staff)return err("Acceso de personal autorizado requerido.",403,origin);
    if(body.action==="staffList"){
     const records=await api(query(TAB,{select:"id,customer_id,customer_name,customer_code,created_at,totals,email_status,client_email_status,aging_sync_status,customer_email",order:"created_at.desc",limit:"100"}));
+    const states=staff.canManageOrders?await orderPipelineStates(records.map(row=>row.id)):new Map();
     return json({ok:true,serverTime:new Date().toISOString(),orders:records.map(row=>({
      id:row.id,reference:"LG-"+row.id.slice(0,8).toUpperCase(),
      customerId:row.customer_id,customerName:row.customer_name,customerCode:row.customer_code||"",
      totalCents:row.totals.total_cents,createdAt:row.created_at,
      emailStatus:row.email_status,clientEmailStatus:row.client_email_status,
-     agingSyncStatus:row.aging_sync_status,hasClientEmail:!!row.customer_email,status:orderStatus(row),
-     canEdit:staff.can_create_orders===true&&canEditOrder(row,{orderingStaff:staff}),editDeadline:editDeadline(row)
+     agingSyncStatus:row.aging_sync_status,hasClientEmail:!!row.customer_email,status:states.get(row.id)?.status||orderStatus(row),
+     managementOverride:staff.canManageOrders===true,
+     canEdit:staff.canManageOrders===true&&orderStatus(row)!=="cancelled"&&pipelineEditable(states.get(row.id)),
+     editDeadline:staff.canManageOrders?null:editDeadline(row)
     }))},200,origin);
    }
    if(typeof body.orderId!=="string"||!/^[a-f0-9-]{36}$/i.test(body.orderId))
@@ -414,7 +435,10 @@ Deno.serve(async req=>{
    const rows=await api(query(TAB,{id:"eq."+body.orderId,select:"*",limit:"1"}));
    return rows?.[0]?await pdfAnswer(rows[0],origin):err("Orden no encontrada.",404,origin);
   }
-  const customer=await authorized(body);
+  const managementAction=body.action==="staffDetail"||body.action==="staffEdit";
+  const manager=managementAction?await staffFor(body):null;
+  if(managementAction&&!manager?.canManageOrders)return err("Tu cuenta no tiene permiso para editar desde administracion.",403,origin);
+  const customer=await authorized(body,manager);
   if(!customer)return err("Debes iniciar sesion como cliente autorizado.",401,origin);
   const demo=customer.client_code===DEMO_CUSTOMER_CODE&&customer.name===DEMO_CUSTOMER_NAME;
   const table=demo?DEMO_TAB:TAB;
@@ -434,12 +458,16 @@ Deno.serve(async req=>{
    const row=await getOrder(body.orderId,customer.id,table);
    return row?await pdfAnswer(row,origin,demo):err("Orden no encontrada.",404,origin);
   }
-  if(body.action==="detail"||body.action==="edit"||body.action==="cancel"){
+  if(body.action==="detail"||body.action==="edit"||body.action==="cancel"||managementAction){
    const staff=customer.orderingStaff;
    if(typeof body.orderId!=="string"||!/^[0-9a-f-]{36}$/i.test(body.orderId))return err("Referencia no valida.",400,origin);
    const row=await getOrder(body.orderId,customer.id,table);
    if(!row)return err("Orden no encontrada.",404,origin);
-   if(body.action==="detail")return json({ok:true,serverTime:new Date().toISOString(),order:editableOrder(row,customer)},200,origin);
+   if(body.action==="detail"||body.action==="staffDetail"){
+    const order=editableOrder(row,customer);
+    if(managementAction){const state=(await orderPipelineStates([row.id])).get(row.id);if(!pipelineEditable(state)){order.canEdit=false;order.status=state.status;}}
+    return json({ok:true,serverTime:new Date().toISOString(),order},200,origin);
+   }
    const cancelling=body.action==="cancel";
    if(demo||(cancelling&&(staff?.username!=="ksola"||staff.role!=="admin"))||!canEditIdentity(row,customer))
     return err("Solo puedes cambiar las ordenes autorizadas de tu cuenta.",403,origin);
@@ -452,7 +480,7 @@ Deno.serve(async req=>{
    const expectedRevision=cancelling?orderRevision(row):body.expectedRevision;
    if(!Number.isSafeInteger(expectedRevision)||expectedRevision!==orderRevision(row))return err("La orden cambio. Actualiza el historial antes de editarla.",409,origin);
    let changed;
-   if(!withinEditWindow(row)){
+   if(!customer.managementOverride&&!withinEditWindow(row)){
     // Finish an already accepted request after a connection failure, without reopening the window.
     try{
      const accepted=await syncAging(row,"changeStatus",{expectedRevision,changeKey});
@@ -468,11 +496,12 @@ Deno.serve(async req=>{
      let computed;try{computed=await computeLines(body)}catch(error){return err(error.message||"Revisa los modelos y cantidades.",422,origin);}
      changed={...row,lines:computed.lines,note:String(body.note||"").trim().slice(0,800),
       totals:{...row.totals,...computed.totals,last_edited_at:stamp,last_edited_by:staff?
-       {type:"staff",id:staff.id,username:staff.username,name:staff.display_name}:{type:"client",id:customer.id,name:customer.name}}};
+       {type:"staff",id:staff.id,username:staff.username,name:staff.display_name,scope:customer.managementOverride?"administration":"self_service"}:{type:"client",id:customer.id,name:customer.name}}};
     }
     changed.totals={...changed.totals,order_revision:expectedRevision+1,last_change_key:changeKey};
     try{
-     const accepted=await syncAging(changed,cancelling?"cancel":"update",{expectedRevision,changeKey});
+     const accepted=await syncAging(changed,cancelling?"cancel":"update",{expectedRevision,changeKey,
+      ...(customer.managementOverride?{managementActor:{id:staff.id,username:staff.username,role:staff.role,scope:"master_order_edit"}}:{})});
      if(!accepted.order)return err("No se pudo confirmar el cambio. Reintenta la misma solicitud.",503,origin);
      changed={...changed,lines:accepted.order.lines,totals:accepted.order.totals,note:accepted.order.note};
     }catch(error){return err(error.message,error.status||503,origin);}

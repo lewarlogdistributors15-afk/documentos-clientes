@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
 const source=await readFile(new URL('../staff-orders.js',import.meta.url),'utf8');
-const staffContext={ok:true,actorType:'staff',canCreateForCustomers:true,canCancelOwnOrders:true,staff:{id:'staff-one',name:'Karla Solá'},customers:[{id:'one',name:'Cliente Uno',clientCode:'01'},{id:'two',name:'Cliente Dos',clientCode:'02'}]};
+const staffContext={ok:true,actorType:'staff',canCreateForCustomers:true,canCancelOwnOrders:true,canManageOrders:true,staff:{id:'staff-one',name:'Karla Solá'},customers:[{id:'one',name:'Cliente Uno',clientCode:'01'},{id:'two',name:'Cliente Dos',clientCode:'02'}]};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 
 // Keep actual ancestry and hidden states: a button inside a hidden selector is not visible.
@@ -108,8 +108,8 @@ function setup(reply=()=>Promise.resolve(structuredClone(staffContext)),options=
     lewarOrderSession:()=>({sessionToken}),lewarOrderApi:async(action,payload)=>{
       if(action==='list')return options.list?options.list():{orders:[]};
       if(action==='cancel'){cancellations.push(payload);return options.cancel?options.cancel(payload):{cancelled:true};}
-      if(action==='detail')return options.detail(payload);
-      if(action==='edit'){requests.push(payload);return options.edit(payload);}
+      if(action==='detail'||action==='staffDetail')return options.detail(payload);
+      if(action==='edit'||action==='staffEdit'){requests.push({...payload,action});return options.edit(payload);}
       if(action==='create'){requests.push(payload);return {saved:true,id:'saved-order',reference:'LG-TEST',totalCents:44600,emailStatus:'sent',agingSyncStatus:'synced'};}
       contextRequests.push(action);return reply(action);
     },addQuantity:()=>true,
@@ -285,6 +285,18 @@ test('master editing uses the server permission and blocks unauthorized customer
  await assert.rejects(app.api.editFromMaster('own-order','unknown'),/no tiene permiso/);
  const client=setup(async()=>({actorType:'client',canCreateForCustomers:false}));await client.api.ensure();
  await assert.rejects(client.api.editFromMaster('own-order','one'),/no tiene permiso/);
+});
+
+test('the master editor supports Emmanuel on older pending orders without a countdown',async()=>{
+ const detail={...editableFixture(),managementOverride:true,editDeadline:null,createdAt:'2026-11-13T15:00:00Z'};
+ const manager={...staffContext,canCancelOwnOrders:false,canManageOrders:true,staff:{id:'owner',name:'Emmanuel Torres'}};
+ const app=setup(async()=>manager,{view:'master',detail:async()=>({order:detail}),edit:async()=>({saved:true})});
+ app.context.LewarMaster={refreshOrders:async()=>{}};
+ await app.api.ensure();assert.equal(await app.api.editFromMaster('own-order','one'),true);
+ assert.match(app.nodes.get('orderEditClock').textContent,/Edición de administración/);
+ assert.equal(app.nodes.get('orderEditSave').disabled,false);
+ app.api.setQuantity('NTW4519JW','2');await app.api.saveEdit();
+ assert.equal(app.requests[0].action,'staffEdit');assert.equal(app.requests[0].customerId,'one');
 });
 
 for(const mobile of [false,true]){
