@@ -14,10 +14,10 @@
   const staffOrdersReady=new Promise(resolve=>{
     if(window.LewarStaffOrders||!document.currentScript?.src){resolve();return;}
     const script=document.createElement('script');
-    script.src=new window.URL('./staff-orders.js?v=20261214-company-orders-1',document.currentScript.src).href;
+    script.src=new window.URL('./staff-orders.js?v=20261214-private-catalog-1',document.currentScript.src).href;
     script.onload=script.onerror=()=>resolve();
     const style=document.createElement('link');style.rel='stylesheet';
-    style.href=new window.URL('./staff-orders.css?v=20261214-company-orders-1',document.currentScript.src).href;
+    style.href=new window.URL('./staff-orders.css?v=20261214-private-catalog-1',document.currentScript.src).href;
     document.head.appendChild(style);document.head.appendChild(script);
   });
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF6bm9ha2l4amtsc3h1d3V5c2h3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA3OTgxNjIsImV4cCI6MjEwNjM3NDE2Mn0.yFIUmArDTliai9JhLtVtxGdGU5Y6U6bVZGYzJEFHe14';

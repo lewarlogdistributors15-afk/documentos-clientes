@@ -10,7 +10,7 @@ const staffId='33333333-3333-4333-8333-333333333333';
 const orderId='44444444-4444-4444-8444-444444444444';
 const auth={sessionToken:'a'.repeat(64),deviceId:'test-device-12345678901234567890'};
 
-function setup({username='ksola',role='admin',enabled=true,active=true,actor='staff',customerActive=true,ownerId=null,bootstrapOk=true,existing=null,order=null,syncFailure=null,syncRecovery=null,financeStatus='pending_invoice',financeInvoice=null,financeReadFail=false,requiresDetails=false,catalogPolicy='general'}={}){
+function setup({username='ksola',role='admin',enabled=true,active=true,actor='staff',customerActive=true,ownerId=null,bootstrapOk=true,existing=null,order=null,syncFailure=null,syncRecovery=null,financeStatus='pending_invoice',financeInvoice=null,financeReadFail=false,requiresDetails=false,catalogPolicy='general',privateRows=[]}={}){
   let handler;
   let stored=structuredClone(order);
   const writes=[],calls=[],syncRequests=[];
@@ -39,7 +39,9 @@ function setup({username='ksola',role='admin',enabled=true,active=true,actor='st
       else if(uri.searchParams.has('request_key'))value=existing?[existing]:[];
       else if(uri.searchParams.has('created_at'))value=[];
       else value=stored&&(!uri.searchParams.has('customer_id')||uri.searchParams.get('customer_id')==='eq.'+stored.customer_id)?[stored]:[];
-    }else if(path==='lewar_stock_snapshot')value=[{as_of:'2026-12-08',items:[{sku:'NTW4519JW',portal:true,onHand:50},{sku:'WEDTEST',portal:true,onHand:20}],portal_sale_items:[{sku:'NTW4519JW',cents:40000},{sku:'WEDTEST',cents:10000}]}];
+    }else if(path==='lewar_b2b_customer_products'){
+      assert.equal(uri.searchParams.get('customer_id'),'eq.'+alice);value=privateRows;
+    }else if(path==='lewar_stock_snapshot')value=[{as_of:'2026-12-08',items:[{sku:'NTW4519JW',portal:true,onHand:50},{sku:'WEDTEST',portal:true,onHand:20},{sku:'PRIVATE-ONLY',portal:false,onHand:8}],portal_sale_items:[{sku:'NTW4519JW',cents:40000},{sku:'WEDTEST',cents:10000}]}];
     else if(['lewar_b2b_product_edits','lewar_b2b_promo_offers','lewar_b2b_customer_edits'].includes(path))value=[];
     else throw Error('Unexpected request: '+url);
     return Response.json(value);
@@ -470,5 +472,53 @@ test('the private pending catalog blocks regular and master submissions even wit
  assert.equal(context.body.customer.id,alice);assert.equal(context.body.customer.catalogPending,true);assert.equal(context.body.customer.requiresOrderDetails,true);
  const staff=await setup({requiresDetails:true}).request({action:'orderContext'});
  assert.equal(staff.body.customers[0].requiresOrderDetails,true);
+});
+
+const privateRows=()=>[
+ {sku:'NTW4519JW',brand:'TEST',category:'WASHERS',description:'Private washer',unit_cents:20123,reference_map_cents:99999,source_edition:'Test edition'},
+ {sku:'WEDTEST',brand:'TEST',category:'DRYERS',unit_cents:null},
+ {sku:'PRIVATE-ONLY',brand:'TEST',category:'MICROWAVE',unit_cents:32100}
+];
+test('private customer catalog uses the authenticated identity and omits internal reference fields',async()=>{
+ const app=setup({actor:'client',catalogPolicy:'private',privateRows:privateRows()});
+ const result=await app.request({action:'customerCatalog',customerId:bob});
+ assert.equal(result.status,200);assert.equal(result.body.customerId,alice);assert.equal(result.body.catalogPrivate,true);
+ assert.equal(result.body.products.length,3);assert.equal(result.body.products[0].saleCents,20123);
+ assert.equal(result.body.products[0].reference_map_cents,undefined);assert.equal(result.body.products[1].saleCents,null);
+ const general=setup({actor:'client'});const other=await general.request({action:'customerCatalog',customerId:alice,catalogPrivate:true});
+ assert.equal(other.body.catalogPrivate,false);assert.equal(other.body.products.length,0);
+ assert.equal(general.calls.some(call=>call.path==='lewar_b2b_customer_products'),false);
+});
+
+test('private orders keep their approved prices at every quantity for clients and staff',async()=>{
+ for(const actor of ['client','staff'])for(const quantity of [1,3,6]){
+  const app=setup({actor,catalogPolicy:'private',privateRows:privateRows()});
+  const result=await app.request({action:'create',customerId:alice,requestKey:'55555555-5555-4555-8555-555555555555',
+   items:[{sku:'NTW4519JW',quantity,unitPriceCents:1}],catalogPrivate:false});
+  assert.equal(result.status,201);assert.equal(app.writes[0].lines[0].unit_cents,20123);
+  assert.equal(app.writes[0].totals.subtotal_cents,20123*quantity);assert.equal(app.writes[0].totals.catalog_policy,'private');
+  assert.equal(app.calls.some(call=>call.path==='lewar_b2b_promo_offers'),false);
+ }
+ const app=setup({actor:'client',catalogPolicy:'private',privateRows:privateRows()});
+ assert.equal((await app.request({action:'create',requestKey:'55555555-5555-4555-8555-555555555555',items:[{sku:'PRIVATE-ONLY',quantity:1}]})).status,201);
+ assert.equal(app.writes[0].lines[0].unit_cents,32100);
+});
+
+test('private membership and a confirmed price are required even for master edits',async()=>{
+ for(const action of ['create','staffEdit'])for(const sku of ['NOT-APPROVED','WEDTEST']){
+  const app=setup({catalogPolicy:'private',privateRows:privateRows(),order:ownedOrder()});
+  const result=await app.request({action,orderId,customerId:alice,expectedRevision:0,requestKey:'55555555-5555-4555-8555-555555555555',items:[{sku,quantity:1,unitPriceCents:100}]});
+  assert.equal(result.status,422);assert.equal(app.writes.length,0);assert.equal(app.syncRequests.length,0);
+  assert.equal(app.calls.filter(call=>call.method==='PATCH').length,0);
+ }
+ const general=setup({actor:'client'});assert.equal((await general.request({action:'create',requestKey:'55555555-5555-4555-8555-555555555555',items:[{sku:'PRIVATE-ONLY',quantity:1}]})).status,422);
+});
+
+test('private order details and client quantity edits stay scoped to the private catalog',async()=>{
+ const order=ownedOrder();order.lines[0].unit_cents=20123;order.lines[0].total_cents=20123;
+ const app=setup({actor:'client',catalogPolicy:'private',privateRows:privateRows(),order});
+ const detail=await app.request({action:'detail',orderId});assert.equal(detail.body.order.catalogPrivate,true);assert.equal(detail.body.order.catalogProducts.length,3);
+ assert.equal((await app.request({action:'edit',orderId,expectedRevision:0,items:[{sku:'NTW4519JW',quantity:2}]})).status,200);
+ assert.equal(app.order.lines[0].unit_cents,20123);assert.equal(app.order.totals.subtotal_cents,40246);
 });
 

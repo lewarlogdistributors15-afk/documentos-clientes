@@ -41,6 +41,31 @@ test('a pending private customer catalog never receives general prices, products
  assert.deepEqual(data.productEdits,[]);assert.deepEqual(data.promoRules,[]);
  assert.equal(calls.some(url=>url.includes('lewar_stock_snapshot')),false);
 });
+
+test('an active private catalog returns only approved customer products, prices and stock statuses',async()=>{
+ const calls=[];
+ const handler=makeStockHandler({url:'https://supabase.example',serviceKey:'fixture-service-key',request:async(url)=>{
+  calls.push(url);
+  if(url.includes('portal_access_bootstrap'))return Response.json({ok:true,actor:{type:'client',id:'own-company',name:'Company'}});
+  if(url.includes('portal_client_customers'))return Response.json([{catalog_policy:'private'}]);
+  if(url.includes('lewar_b2b_customer_products')){assert.equal(new URL(url).searchParams.get('customer_id'),'eq.own-company');return Response.json([
+   {sku:'PRIVATE-X',brand:'TEST',category:'MICROWAVE',unit_cents:20123,reference_map_cents:90000,source_edition:'Test'},
+   {sku:'NO-PRICE',brand:'TEST',category:'WASHERS',unit_cents:null}
+  ]);}
+  if(url.includes('lewar_stock_snapshot')){assert.ok(!url.includes('portal_sale_items'));return Response.json([{as_of:'2026-12-14',items:[
+   {sku:'PRIVATE-X',onHand:8,portal:false,cost:100},{sku:'NO-PRICE',onHand:3,portal:true},{sku:'UNLISTED',onHand:999,portal:true}
+  ]}]);}
+  if(url.includes('lewar_b2b_product_edits'))return Response.json([{sku:'PRIVATE-X',sale_cents:1,available_qty:5,photo_url:'https://example.com/photo.png'}]);
+  throw Error('Unexpected general catalog read');
+ }});
+ const response=await handler(client('c'.repeat(32),{customerId:'spoofed-company'})),data=await response.json();
+ assert.equal(response.status,200);assert.equal(data.catalogPrivate,true);assert.equal(data.schema,3);
+ assert.deepEqual(data.salePrices,[{sku:'PRIVATE-X',cents:20123}]);assert.deepEqual(data.promoRules,[]);
+ assert.equal(data.items.length,2);assert.deepEqual(data.items[0],{sku:'PRIVATE-X',status:'available'});
+ assert.equal(data.privateProducts[0].reference_map_cents,undefined);assert.equal(data.privateProducts[1].saleCents,null);
+ assert.deepEqual(data.productEdits,[{sku:'PRIVATE-X',photo_url:'https://example.com/photo.png'}]);
+ assert.equal(calls.some(url=>url.includes('lewar_b2b_promo_offers')),false);
+});
 test('portal PIN shows availability status and the ERP retains exact stock',async()=>{
   const {handler}=setup();
   const b2b=await handler(client('c'.repeat(32))),internal=await handler(erp(key));

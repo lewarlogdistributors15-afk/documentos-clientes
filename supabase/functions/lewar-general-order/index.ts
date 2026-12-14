@@ -109,9 +109,18 @@ function editableOrder(order,customer){
   editDeadline:customer?.managementOverride?null:editDeadline(order),managementOverride:customer?.managementOverride===true,
   canEdit:customer?.catalog_policy!=="pending_private"&&canEditOrder(order,customer),canCancel:canCancelOrder(order,customer),
   requiresOrderDetails:customer?.requires_order_details===true,
+  catalogPrivate:customer?.catalog_policy==="private",
   deliveryTown:order.totals.delivery_town||"",orderedBy:order.totals.ordered_by||"",
   lines:order.lines,note:order.note||"",ivuRate:order.totals.ivu_percent??11.5,
   subtotalCents:order.totals.subtotal_cents,taxCents:order.totals.ivu_cents,totalCents:order.totals.total_cents};
+}
+async function privateCatalog(customer){
+ if(customer?.catalog_policy!=="private")return [];
+ const rows=await api(query("lewar_b2b_customer_products",{customer_id:"eq."+customer.id,active:"eq.true",
+  select:"sku,brand,category,description,upc,unit_cents,source_edition",order:"sort_order.asc,sku.asc",limit:"1000"}));
+ if(!Array.isArray(rows)||!rows.length)throw Error("El catálogo exclusivo no está disponible. Contacta a Lewar.");
+ return rows.map(row=>({sku:row.sku,brand:row.brand,category:row.category,description:row.description||"",upc:row.upc||"",
+  saleCents:Number.isSafeInteger(row.unit_cents)&&row.unit_cents>0?row.unit_cents:null,sourceEdition:row.source_edition}));
 }
 function orderDelivery(body,customer,previous=null){
  if(!customer.requires_order_details)return {};
@@ -167,7 +176,8 @@ function ivuUnits(rate){
   throw Error("El IVU debe ser un porcentaje entre 0 y 100, con hasta tres decimales.");
  return units;
 }
-async function computeLines(input,allowPricingOverride=false,previousOrder=null){
+async function computeLines(input,allowPricingOverride=false,previousOrder=null,customer=null){
+ const exclusive=customer?.catalog_policy==="private";
  const items=input?.items;
  if(!Array.isArray(items)||items.length<1||items.length>30)throw Error("Selecciona de 1 a 30 equipos.");
  const requested=new Map(),manualPrices=new Map();
@@ -185,20 +195,24 @@ async function computeLines(input,allowPricingOverride=false,previousOrder=null)
  }
  const puertoRicoDay=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:"America/Puerto_Rico",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));
  const today=puertoRicoDay.year+"-"+puertoRicoDay.month+"-"+puertoRicoDay.day;
- const [snapshotRows,editRows,promoRows]=await Promise.all([
+ const [snapshotRows,editRows,promoRows,exclusiveRows]=await Promise.all([
   api(query("lewar_stock_snapshot",{id:"eq.1",select:"as_of,items,portal_sale_items",limit:"1"})),
   api("lewar_b2b_product_edits?select=sku,sale_cents,volume_3_cents,volume_6_cents,available_qty&limit=1000"),
-  api(query("lewar_b2b_promo_offers",{valid_through:"gte."+today,select:"sku,price_cents,volume_cents,volume_min_qty",limit:"1000"}))
+  exclusive?[]:api(query("lewar_b2b_promo_offers",{valid_through:"gte."+today,select:"sku,price_cents,volume_cents,volume_min_qty",limit:"1000"})),
+  exclusive?privateCatalog(customer):[]
  ]);
  const snapshot=snapshotRows?.[0];
- if(!snapshot||!snapshot.as_of||!Array.isArray(snapshot.items)||!Array.isArray(snapshot.portal_sale_items))
+ if(!snapshot||!snapshot.as_of||!Array.isArray(snapshot.items)||!exclusive&&!Array.isArray(snapshot.portal_sale_items))
   throw Error("Las existencias y precios oficiales no están disponibles.");
- const stocks=new Map(snapshot.items.filter(x=>x?.portal===true).map(x=>[String(x.sku||"").trim().toUpperCase(),x]));
- const prices=new Map(snapshot.portal_sale_items.map(x=>[String(x.sku||"").trim().toUpperCase(),x.cents]));
+ const stocks=new Map(snapshot.items.filter(x=>exclusive||x?.portal===true).map(x=>[String(x.sku||"").trim().toUpperCase(),x]));
+ const customerPrices=new Map(exclusiveRows.map(row=>[row.sku,row.saleCents]));
+ const prices=new Map((snapshot.portal_sale_items||[]).map(x=>[String(x.sku||"").trim().toUpperCase(),x.cents]));
  const changes=new Map((editRows||[]).map(x=>[String(x.sku||"").trim().toUpperCase(),x]));
  const promos=new Map((promoRows||[]).map(x=>[String(x.sku||"").trim().toUpperCase(),x]));
  const lines=[];
  for(const [sku,quantity] of requested){
+  if(exclusive&&!customerPrices.has(sku))throw Error("El modelo "+sku+" no pertenece al catálogo exclusivo de este cliente.");
+  if(exclusive&&!Number.isSafeInteger(customerPrices.get(sku)))throw Error("El precio del modelo "+sku+" está por confirmar.");
   const s=stocks.get(sku),c=changes.get(sku);
   const previousLine=previousOrder?.lines?.find(line=>line.sku===sku);
   const agreedPrice=previousLine?.manual_price===true?previousLine.unit_cents:undefined;
@@ -208,7 +222,7 @@ async function computeLines(input,allowPricingOverride=false,previousOrder=null)
   const promo=promos.get(sku);
   const promoAmount=promo&&quantity>=(promo.volume_min_qty||3)&&Number.isSafeInteger(promo.volume_cents)&&promo.volume_cents>0?promo.volume_cents:promo?.price_cents;
   const tierAmount=quantity>=6?c?.volume_6_cents:quantity>=3?c?.volume_3_cents:c?.sale_cents;
-  const cents=manualPrices.has(sku)?manualPrices.get(sku):agreedPrice!==undefined?agreedPrice:Number.isSafeInteger(promoAmount)&&promoAmount>0?promoAmount:
+  const cents=manualPrices.has(sku)?manualPrices.get(sku):agreedPrice!==undefined?agreedPrice:exclusive?customerPrices.get(sku):Number.isSafeInteger(promoAmount)&&promoAmount>0?promoAmount:
     Number.isSafeInteger(tierAmount)&&tierAmount>0?tierAmount:
     Number.isSafeInteger(c?.sale_cents)&&c.sale_cents>0?c.sale_cents:prices.get(sku);
   if(!Number.isSafeInteger(cents)||cents<=0||cents>100000000)throw Error("El precio del modelo "+sku+" está por confirmar.");
@@ -220,7 +234,7 @@ async function computeLines(input,allowPricingOverride=false,previousOrder=null)
  const discount=0; // No aplicar descuentos globales adicionales sin aprobación de Karla.
  const rateUnits=ivuUnits(allowPricingOverride&&Object.hasOwn(input,"ivuRate")?input.ivuRate:previousOrder?.totals?.ivu_percent??11.5);
  const ivu=Math.round((subtotal-discount)*rateUnits/100000);
- return {lines,totals:{subtotal_cents:subtotal,discount_cents:discount,ivu_cents:ivu,total_cents:subtotal-discount+ivu,ivu_percent:rateUnits/1000,stock_date:snapshot.as_of,unit_count:count}};
+ return {lines,totals:{subtotal_cents:subtotal,discount_cents:discount,ivu_cents:ivu,total_cents:subtotal-discount+ivu,ivu_percent:rateUnits/1000,stock_date:snapshot.as_of,unit_count:count,...(exclusive?{catalog_policy:"private"}:{})}};
 }
 function b64(bytes){
  let out="";for(let i=0;i<bytes.length;i+=32768)out+=String.fromCharCode(...bytes.slice(i,i+32768));
@@ -444,7 +458,7 @@ Deno.serve(async req=>{
    const ids=staff?choices.map(c=>c.id):bootstrap.actor?.type==="client"?[bootstrap.actor.id]:[];
    const profiles=ids.length?await api(query("portal_client_customers",{id:"in.("+ids.join(",")+")",active:"eq.true",select:"id,name,client_code,requires_order_details,catalog_policy",limit:"1000"})):[];
    const rules=new Map(profiles.map(c=>[c.id,c]));
-   const flags=c=>({...((rules.get(c.id)||c).requires_order_details?{requiresOrderDetails:true}:{}),...((rules.get(c.id)||c).catalog_policy==="pending_private"?{catalogPending:true}:{})});
+   const flags=c=>({...((rules.get(c.id)||c).requires_order_details?{requiresOrderDetails:true}:{}),...((rules.get(c.id)||c).catalog_policy==="pending_private"?{catalogPending:true}:{}),...((rules.get(c.id)||c).catalog_policy==="private"?{catalogPrivate:true}:{})});
    return json({ok:true,actorType:bootstrap.actor?.type,
     canCreateForCustomers:!!staff,canCancelOwnOrders:staff?.username==="ksola"&&staff.role==="admin",canManageOrders:staff?.canManageOrders===true,
     staff:staff?{id:staff.id,name:staff.display_name}:null,
@@ -483,6 +497,8 @@ Deno.serve(async req=>{
   if(!customer)return err("Debes iniciar sesion como cliente autorizado.",401,origin);
   const demo=customer.client_code===DEMO_CUSTOMER_CODE&&customer.name===DEMO_CUSTOMER_NAME;
   const table=demo?DEMO_TAB:TAB;
+  if(body.action==="customerCatalog")return json({ok:true,customerId:customer.id,catalogPrivate:customer.catalog_policy==="private",
+   products:await privateCatalog(customer)},200,origin);
   if(customer.catalog_policy==="pending_private"&&["create","edit","staffEdit"].includes(body.action))
    return err("El catálogo exclusivo de Me Salvé está pendiente de su lista oficial de productos y precios. Todavía no se pueden enviar órdenes para esta cuenta.",423,origin);
   if(body.action==="list"){
@@ -509,6 +525,7 @@ Deno.serve(async req=>{
    if(!row)return err("Orden no encontrada.",404,origin);
    if(body.action==="detail"||body.action==="staffDetail"){
     const order=editableOrder(row,customer);
+    if(customer.catalog_policy==="private")order.catalogProducts=await privateCatalog(customer);
     if(managementAction){const state=(await orderPipelineStates([row.id])).get(row.id);if(!pipelineEditable(state)){order.canEdit=false;order.canCancel=false;order.status=state.status;}}
     return json({ok:true,serverTime:new Date().toISOString(),order},200,origin);
    }
@@ -538,7 +555,7 @@ Deno.serve(async req=>{
       cancelled_by_staff:{id:staff.id,username:staff.username,name:staff.display_name,
        ...(customer.managementOverride?{type:"staff",scope:"administration"}:{})}}};
     }else{
-     let computed,delivery;try{delivery=orderDelivery(body,customer,row);computed=await computeLines(body,customer.managementOverride===true,row)}catch(error){return err(error.message||"Revisa los modelos y cantidades.",422,origin);}
+     let computed,delivery;try{delivery=orderDelivery(body,customer,row);computed=await computeLines(body,customer.managementOverride===true,row,customer)}catch(error){return err(error.message||"Revisa los modelos y cantidades.",422,origin);}
      changed={...row,lines:computed.lines,note:String(body.note||"").trim().slice(0,800),
       totals:{...row.totals,...computed.totals,...delivery,last_edited_at:stamp,last_edited_by:staff?
        {type:"staff",id:staff.id,username:staff.username,name:staff.display_name,scope:customer.managementOverride?"administration":"self_service"}:{type:"client",id:customer.id,name:customer.name}}};
@@ -583,7 +600,7 @@ Deno.serve(async req=>{
   const recent=await api(query(table,{customer_id:"eq."+customer.id,created_at:"gte."+new Date(Date.now()-10*60*1000).toISOString(),select:"id",limit:"5"}));
   if(recent.length>=5)return err("Demasiadas solicitudes recientes. Contacta a Lewar para continuar.",429,origin);
   let computed,delivery;
-  try{delivery=orderDelivery(body,customer);computed=await computeLines(body)}catch(e){return err(e.message||"Revisa la orden.",422,origin);}
+  try{delivery=orderDelivery(body,customer);computed=await computeLines(body,false,null,customer)}catch(e){return err(e.message||"Revisa la orden.",422,origin);}
   const notes=String(body.note||"").trim().slice(0,800);
   const record={
    request_key:requestKey,customer_id:customer.id,customer_name:customer.name,

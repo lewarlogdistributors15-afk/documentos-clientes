@@ -109,13 +109,15 @@ function setup(reply=()=>Promise.resolve(structuredClone(staffContext)),options=
       if(action==='list')return options.list?options.list():{orders:[]};
       if(action==='cancel'||action==='staffCancel'){cancellations.push({...payload,action});return options.cancel?options.cancel(payload):{cancelled:true};}
       if(action==='detail'||action==='staffDetail')return options.detail(payload);
+      if(action==='customerCatalog')return options.catalog(payload);
       if(action==='edit'||action==='staffEdit'){requests.push({...payload,action});return options.edit(payload);}
       if(action==='create'){requests.push(payload);return {saved:true,id:'saved-order',reference:'LG-TEST',totalCents:44600,emailStatus:'sent',agingSyncStatus:'synced'};}
       contextRequests.push(action);return reply(action);
-    },addQuantity:()=>true,
+    },addQuantity:(sku,quantity)=>{context.cart[sku]=(context.cart[sku]||0)+quantity;return true;},
     sessionStorage:{getItem:key=>storage.get('session:'+key)||null,setItem:(key,value)=>storage.set('session:'+key,value),removeItem:key=>storage.delete('session:'+key)},
     crypto:{randomUUID:()=> '55555555-5555-4555-8555-555555555555'},CLIENTS:{connected:{name:'Personal Lewar'}},
     calculateOrderTotals:()=>({subtotal:400,discount:0,ivu:46,total:446}),money:amount=>'$'+amount,unitPriceFor:()=>400,
+    currentDivision:'large',divisionProducts:()=>context.ALL_PRODUCTS,clientPrice:()=>400,activePromo:()=>({price_cents:40000}),volumePriceNotice:()=> 'General volume price',initialPurchaseQuantity:()=>3,
     esc:value=>String(value),statusClass:status=>status==='Cancelada'?'cancelled':'ok',
     confirm:message=>{confirmations.push(message);return options.confirm?options.confirm(message):true;},showView(view){navigations.push(view);showView(view)},
     updateCartBubble(){},renderCart(){},renderCatalog(){document.getElementById('catalogGrid').textContent='Catálogo general';},renderOrders(){},refreshServerOrders(){},alert:message=>alerts.push(message)});
@@ -506,5 +508,63 @@ test('editing a company order retains its delivery and requester and refuses a b
  app.nodes.get('orderEditOrderedBy').value='';await app.api.saveEdit();assert.equal(app.requests.length,0);
  app.nodes.get('orderEditTown').value='Aguadilla';app.nodes.get('orderEditOrderedBy').value='Luis Rivera';await app.api.saveEdit();
  assert.equal(app.requests[0].deliveryTown,'Aguadilla');assert.equal(app.requests[0].orderedBy,'Luis Rivera');
+});
+
+const privateProducts=()=>[
+ {sku:'NTW4519JW',brand:'TEST',category:'WASHERS',description:'Private washer',saleCents:20123,sourceEdition:'Test edition'},
+ {sku:'PRIVATE-ONLY',brand:'TEST',category:'MICROWAVE',description:'Private microwave',saleCents:32100,sourceEdition:'Test edition'},
+ {sku:'WEDTEST',brand:'TEST',category:'DRYERS',saleCents:null}
+];
+test('private clients see only their catalog and fixed prices, including models absent from the general catalog',async()=>{
+ const customer={id:'one',name:'Private company',requiresOrderDetails:true,catalogPrivate:true};
+ const app=setup(async()=>({actorType:'client',canCreateForCustomers:false,customer}),{view:'catalog',catalog:async()=>({customerId:'one',catalogPrivate:true,products:privateProducts()})});
+ await app.api.ensure();
+ assert.equal(app.api.cartKey(),'lewarCart:client:one');
+ assert.equal(app.context.divisionProducts().map(p=>p.sku).join(','),'NTW4519JW,PRIVATE-ONLY,WEDTEST');
+ for(const quantity of [1,3,6])assert.equal(app.context.unitPriceFor({sku:'NTW4519JW'},quantity),201.23);
+ assert.equal(app.context.clientPrice({sku:'NTW4519JW'}),201.23);assert.equal(app.context.activePromo('NTW4519JW'),null);
+ assert.equal(app.context.initialPurchaseQuantity({sku:'NTW4519JW'}),1);assert.equal(app.context.volumePriceNotice({sku:'NTW4519JW'}),'');
+ assert.equal(app.context.addQuantity('WEDTEST',1),false);assert.equal(app.context.addQuantity('NOT-LISTED',1),false);
+ assert.equal(app.context.addQuantity('PRIVATE-ONLY',2),true);assert.equal(app.context.cart['PRIVATE-ONLY'],2);
+ app.api.reset();assert.equal(app.context.ALL_PRODUCTS.some(p=>p.sku==='PRIVATE-ONLY'),false);
+ assert.equal(app.context.unitPriceFor({sku:'NTW4519JW'},6),400);
+});
+
+test('staff selection applies private prices and restores the general catalog on customer change',async()=>{
+ const customer={...staffContext.customers[0],catalogPrivate:true};
+ const app=setup(async()=>({...staffContext,customers:[customer,staffContext.customers[1]]}),{view:'catalog',catalog:async()=>({customerId:'one',catalogPrivate:true,products:privateProducts()})});
+ await app.api.ensure();app.choose('one');await flush();
+ assert.equal(app.context.unitPriceFor({sku:'NTW4519JW'},6),201.23);
+ app.context.addQuantity('PRIVATE-ONLY',1);app.context.saveCart();
+ app.choose('two');assert.equal(app.context.unitPriceFor({sku:'NTW4519JW'},6),400);
+ assert.equal(app.context.ALL_PRODUCTS.some(p=>p.sku==='PRIVATE-ONLY'),false);
+ app.choose('one');await flush();assert.equal(app.context.cart['PRIVATE-ONLY'],1);
+});
+
+test('private catalog failures stay blocked and a retry loads the approved data',async()=>{
+ let attempts=0;const customer={id:'one',name:'Private company',catalogPrivate:true};
+ const app=setup(async()=>({actorType:'client',customer}),{view:'catalog',catalog:async()=>{if(++attempts===1)throw Error('Catalog unavailable');return{customerId:'one',catalogPrivate:true,products:privateProducts()}}});
+ await app.api.ensure();assert.equal(app.api.canAdd(),false);assert.equal(app.nodes.get('sendOrderButton').disabled,true);
+ assert.equal(app.visible(app.nodes.get('staffCatalogOrderRetry')),true);
+ app.nodes.get('staffCatalogOrderRetry').click();await flush();
+ assert.equal(attempts,2);assert.equal(app.api.canAdd(),true);assert.equal(app.context.unitPriceFor({sku:'NTW4519JW'},3),201.23);
+});
+
+test('a delayed private catalog cannot leak into another customer selection',async()=>{
+ let resolve;const pending=new Promise(done=>{resolve=done});
+ const app=setup(async()=>({...staffContext,customers:[{...staffContext.customers[0],catalogPrivate:true},staffContext.customers[1]]}),{catalog:async()=>pending});
+ await app.api.ensure();app.choose('one');app.choose('two');
+ resolve({customerId:'one',catalogPrivate:true,products:privateProducts()});await flush();
+ assert.equal(app.api.customerName(),'Cliente Dos');assert.equal(app.context.unitPriceFor({sku:'NTW4519JW'},1),400);
+ assert.equal(app.context.ALL_PRODUCTS.some(p=>p.sku==='PRIVATE-ONLY'),false);
+});
+
+test('master editing uses the order catalog even when a general customer is currently selected',async()=>{
+ const detail={...editableFixture(),managementOverride:true,editDeadline:null,catalogPrivate:true,catalogProducts:privateProducts()};
+ const app=setup(undefined,{view:'master',detail:async()=>({order:detail}),edit:async()=>({saved:true})});
+ app.context.LewarMaster={refreshOrders:async()=>{}};await app.api.ensure();app.choose('two');await app.api.editFromMaster('own-order','one');
+ assert.deepEqual(app.nodes.get('orderEditModel').children.map(p=>p.value),['PRIVATE-ONLY']);
+ app.nodes.get('orderEditModel').value='PRIVATE-ONLY';app.nodes.get('orderEditAdd').click();await app.api.saveEdit();
+ assert.equal(app.requests[0].items[1].sku,'PRIVATE-ONLY');assert.equal(app.requests[0].items[1].unitPriceCents,32100);
 });
 
