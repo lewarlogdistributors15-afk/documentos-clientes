@@ -31,3 +31,14 @@
 #orderEditClock{font-weight:700;color:#123b67}
 @media(max-width:700px){.orderEditAdd{grid-template-columns:1fr}.orderEditButtons button{flex:1}.orderEditQuantity{width:76px}}
 @media(max-width:700px){.staffOrderFields{grid-template-columns:1fr}.staffOrderBar{padding:15px}}
+
+/* Clear action, focus and disabled states on desktop and touch. */
+button:not(:disabled):not([aria-disabled="true"]){cursor:pointer}
+button:disabled,button[aria-disabled="true"]{cursor:not-allowed;opacity:.62}
+button:focus-visible{outline:3px solid #0b62ae;outline-offset:3px}
+:where(.content,.sidebar,.mobileAccountLink) button:not(.remove){border:1px solid #859bb1;border-radius:7px;box-shadow:0 1px 2px #112d4420}
+:where(.content,.sidebar,.mobileAccountLink) button:not(:disabled):not([aria-disabled="true"]):hover{box-shadow:0 2px 5px #112d4440;filter:brightness(.96)}
+:where(.content,.sidebar,.mobileAccountLink) button:not(:disabled):not([aria-disabled="true"]):active{box-shadow:inset 0 1px 3px #112d4440}
+.content .staffCatalogOrderButton{display:inline-flex;align-items:center;min-height:44px;padding:10px 16px;margin:0 0 12px;background:#075ca9;color:white;border:1px solid #074985;font-size:15px;font-weight:800;text-align:left}
+.staffCatalogOrderButton[hidden]{display:none!important}
+@media (pointer:coarse){:where(.sidebar,.mobileAccountLink) button,.content button:is(.primary,.secondary,.editOrderBtn,.cancelOrderBtn){min-height:44px}}
