@@ -111,3 +111,22 @@ test('the server can read invoice states without changing pipeline entries',asyn
  assert.equal(app.writes.length,0);
  assert.equal((await app.request('statuses',{orderIds:['invalid']})).status,400);
 });
+
+test('finance preserves approved manual prices and verifies custom IVU rounding',async()=>{
+ for(const [rate,tax] of [[10.5,4725],[0,0],[10.555,4750]]){
+  const body=envelope();body.lines=[{sku:'TEST',quantity:2,unit_cents:22500,total_cents:45000,manual_price:true}];
+  Object.assign(body.totals,{subtotal_cents:45000,ivu_percent:rate,ivu_cents:tax,total_cents:45000+tax});
+  const app=setup(),result=await app.request('update',body);
+  assert.equal(result.status,200);assert.equal(app.row.line_items[0].manual_price,true);
+  assert.equal(app.row.source_totals.ivu_percent,rate);assert.equal(result.body.order.lines[0].unit_cents,22500);
+ }
+});
+
+test('finance rejects a tax rate or tax amount inconsistent with the subtotal',async()=>{
+ for(const rate of [-1,101,10.5555,'10.5']){
+  const body=envelope();body.totals.ivu_percent=rate;
+  const app=setup();assert.equal((await app.request('update',body)).status,422);assert.equal(app.writes.length,0);
+ }
+ const body=envelope();body.totals.ivu_percent=10.5;
+ const app=setup();assert.equal((await app.request('update',body)).status,422);assert.equal(app.writes.length,0);
+});

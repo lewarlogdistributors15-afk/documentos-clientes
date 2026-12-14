@@ -37,11 +37,14 @@ function normalize(body){
       !Number.isSafeInteger(quantity)||quantity<1||quantity>99||
       !Number.isSafeInteger(unit)||unit<=0||unit>100000000||
       !Number.isSafeInteger(total)||total!==quantity*unit)throw Error("Invalid line");
-   return {sku,quantity,unit_cents:unit,total_cents:total};
+   return {sku,quantity,unit_cents:unit,total_cents:total,...(line.manual_price===true?{manual_price:true}:{})};
  });
  if(!body.totals||!["subtotal_cents","discount_cents","ivu_cents","total_cents"].every(k=>Number.isSafeInteger(body.totals[k])&&body.totals[k]>=0))
  throw Error("Invalid totals");
  const {subtotal_cents:subtotal,discount_cents:discount,ivu_cents:tax,total_cents:total}=body.totals;
+ const rate=body.totals.ivu_percent??11.5,rateUnits=Math.round(rate*1000);
+ if(typeof rate!=="number"||!Number.isFinite(rate)||rate<0||rate>100||Math.abs(rate-rateUnits/1000)>1e-9||
+    tax!==Math.round((subtotal-discount)*rateUnits/100000))throw Error("Invalid tax rate or amount");
  if(lines.reduce((sum,x)=>sum+x.total_cents,0)!==subtotal||
     subtotal-discount+tax!==total||total>1000000000)
  throw Error("Unbalanced order totals");

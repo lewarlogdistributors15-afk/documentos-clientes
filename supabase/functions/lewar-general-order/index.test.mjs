@@ -38,7 +38,7 @@ function setup({username='ksola',role='admin',enabled=true,active=true,actor='st
       else if(uri.searchParams.has('request_key'))value=existing?[existing]:[];
       else if(uri.searchParams.has('created_at'))value=[];
       else value=stored&&(!uri.searchParams.has('customer_id')||uri.searchParams.get('customer_id')==='eq.'+stored.customer_id)?[stored]:[];
-    }else if(path==='lewar_stock_snapshot')value=[{as_of:'2026-12-08',items:[{sku:'NTW4519JW',portal:true,onHand:50}],portal_sale_items:[{sku:'NTW4519JW',cents:40000}]}];
+    }else if(path==='lewar_stock_snapshot')value=[{as_of:'2026-12-08',items:[{sku:'NTW4519JW',portal:true,onHand:50},{sku:'WEDTEST',portal:true,onHand:20}],portal_sale_items:[{sku:'NTW4519JW',cents:40000},{sku:'WEDTEST',cents:10000}]}];
     else if(['lewar_b2b_product_edits','lewar_b2b_promo_offers','lewar_b2b_customer_edits'].includes(path))value=[];
     else throw Error('Unexpected request: '+url);
     return Response.json(value);
@@ -314,5 +314,92 @@ test('a forged management flag does not change the client 15-minute rule',async(
  const app=setup({actor:'client',order});
  assert.equal((await app.request({action:'edit',orderId,expectedRevision:0,managementOverride:true,managementActor:{username:'etorres'}})).status,410);
  assert.equal(app.calls.filter(call=>call.method==='PATCH').length,0);
+});
+
+for(const [username,ownerId] of [['ksola',null],['etorres',staffId]]){
+ test(username+' can set unit prices and the IVU percentage in a master revision',async()=>{
+  const order=ownedOrder();order.created_at='2026-11-13T15:00:00Z';
+  const app=setup({username,ownerId,order});
+  const result=await app.request({action:'staffEdit',orderId,customerId:alice,expectedRevision:0,
+   items:[{sku:'NTW4519JW',quantity:2,unitPriceCents:22500}],ivuRate:10.5});
+  assert.equal(result.status,200);assert.equal(app.order.lines[0].manual_price,true);
+  assert.equal(app.order.lines[0].unit_cents,22500);assert.equal(app.order.totals.subtotal_cents,45000);
+  assert.equal(app.order.totals.ivu_cents,4725);assert.equal(app.order.totals.total_cents,49725);
+  assert.equal(result.body.order.ivuRate,10.5);assert.equal(result.body.order.taxCents,4725);
+  assert.equal(app.syncRequests[0].order.lines[0].unit_cents,22500);
+  assert.equal(app.syncRequests[0].order.totals.ivu_percent,10.5);
+ });
+}
+
+test('manual prices apply to added models and removing an original model removes it from the totals',async()=>{
+ const app=setup({order:ownedOrder()});
+ const result=await app.request({action:'staffEdit',orderId,customerId:alice,expectedRevision:0,
+  items:[{sku:'WEDTEST',quantity:3,unitPriceCents:1025}],ivuRate:10.5});
+ assert.equal(result.status,200);assert.equal(app.order.lines.length,1);
+ assert.equal(app.order.lines[0].sku,'WEDTEST');assert.equal(app.order.totals.subtotal_cents,3075);
+ assert.equal(app.order.totals.ivu_cents,323);assert.equal(app.order.totals.total_cents,3398);
+});
+
+test('invalid manual prices and IVU rates fail before any order or finance writes',async()=>{
+ for(const price of [0,-1,1.5,'22500',null,100000001]){
+  const app=setup({order:ownedOrder()});
+  assert.equal((await app.request({action:'staffEdit',orderId,customerId:alice,expectedRevision:0,
+   items:[{sku:'NTW4519JW',quantity:2,unitPriceCents:price}],ivuRate:10.5})).status,422);
+  assert.equal(app.syncRequests.length,0);assert.equal(app.calls.filter(call=>call.method==='PATCH').length,0);
+ }
+ for(const rate of [-1,100.001,10.5555,'10.5',null]){
+  const app=setup({order:ownedOrder()});
+  assert.equal((await app.request({action:'staffEdit',orderId,customerId:alice,expectedRevision:0,
+   items:[{sku:'NTW4519JW',quantity:1,unitPriceCents:22500}],ivuRate:rate})).status,422);
+  assert.equal(app.syncRequests.length,0);assert.equal(app.calls.filter(call=>call.method==='PATCH').length,0);
+ }
+});
+
+test('zero IVU and three decimal rate precision use integer cent rounding',async()=>{
+ for(const [rate,expectedTax] of [[0,0],[10.555,2375],[100,22500]]){
+  const app=setup({order:ownedOrder()});
+  assert.equal((await app.request({action:'staffEdit',orderId,customerId:alice,expectedRevision:0,
+   items:[{sku:'NTW4519JW',quantity:1,unitPriceCents:22500}],ivuRate:rate})).status,200);
+  assert.equal(app.order.totals.ivu_cents,expectedTax);assert.equal(app.order.totals.ivu_percent,rate);
+ }
+});
+
+test('client supplied prices, manual flags and IVU cannot override server pricing',async()=>{
+ for(const action of ['create','edit']){
+  const app=setup({actor:'client',order:ownedOrder()});
+  const result=await app.request({action,orderId,requestKey:'55555555-5555-4555-8555-555555555555',expectedRevision:0,
+   items:[{sku:'NTW4519JW',quantity:2,unitPriceCents:1,manual_price:true}],ivuRate:0,managementOverride:true});
+  assert.ok([200,201].includes(result.status));
+  const saved=action==='create'?app.writes[0]:app.order;
+  assert.equal(saved.lines[0].unit_cents,40000);assert.equal(saved.lines[0].manual_price,undefined);
+  assert.equal(saved.totals.ivu_percent,11.5);assert.equal(saved.totals.total_cents,89200);
+ }
+});
+
+test('client quantity edits preserve the approved manual quote while new models use catalog prices',async()=>{
+ const order=ownedOrder();order.lines[0]={...order.lines[0],unit_cents:22500,total_cents:22500,manual_price:true};
+ Object.assign(order.totals,{subtotal_cents:22500,ivu_percent:10.5,ivu_cents:2363,total_cents:24863});
+ const app=setup({actor:'client',order});
+ const result=await app.request({action:'edit',orderId,expectedRevision:0,ivuRate:0,
+  items:[{sku:'NTW4519JW',quantity:2,unitPriceCents:1},{sku:'WEDTEST',quantity:1,unitPriceCents:1,manual_price:true}]});
+ assert.equal(result.status,200);assert.equal(app.order.lines[0].unit_cents,22500);
+ assert.equal(app.order.lines[0].manual_price,true);assert.equal(app.order.lines[1].unit_cents,10000);
+ assert.equal(app.order.lines[1].manual_price,undefined);assert.equal(app.order.totals.ivu_percent,10.5);
+ assert.equal(app.order.totals.total_cents,60775);
+});
+
+test('PDF lines, tax details and summary display the approved prices and selected tax',async()=>{
+ const texts=[];
+ const doc={embedFont:async()=>({widthOfTextAtSize:text=>text.length*.5}),
+  addPage:()=>({drawText:text=>texts.push(text),drawLine(){},drawRectangle(){}}),setTitle(){},setAuthor(){},save:async()=>[1,2]};
+ const context=vm.createContext({URLSearchParams,AbortSignal,Intl,Date,Uint8Array,
+  fetch:async()=>({ok:false}),PDFDocument:{create:async()=>doc},StandardFonts:{Helvetica:'normal',HelveticaBold:'bold'},rgb:()=>({}),degrees:value=>value,
+  Deno:{env:{get:()=>''},serve(){}}});
+ vm.runInContext(source,context);
+ const order=ownedOrder();order.lines[0]={...order.lines[0],quantity:2,unit_cents:22500,total_cents:45000};
+ Object.assign(order.totals,{subtotal_cents:45000,ivu_percent:10.5,ivu_cents:4725,total_cents:49725});
+ context.testOrder=order;await vm.runInContext('createPdf(testOrder)',context);
+ for(const value of ['225.00','450.00','47.25','497.25','10.500','IVU 10.5%'])assert.ok(texts.some(text=>text.includes(value)),value+' appears in PDF');
+ assert.equal(texts.includes('11.500'),false);
 });
 

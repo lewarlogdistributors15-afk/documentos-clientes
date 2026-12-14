@@ -299,6 +299,64 @@ test('the master editor supports Emmanuel on older pending orders without a coun
  assert.equal(app.requests[0].action,'staffEdit');assert.equal(app.requests[0].customerId,'one');
 });
 
+test('master editing recalculates units, manual prices and IVU and saves added and removed models',async()=>{
+ const detail={...editableFixture(),managementOverride:true,editDeadline:null,ivuRate:11.5};
+ const app=setup(undefined,{view:'master',detail:async()=>({order:detail}),edit:async()=>({saved:true})});
+ app.context.LewarMaster={refreshOrders:async()=>{}};
+ await app.api.ensure();await app.api.editFromMaster('own-order','one');
+ assert.equal(app.visible(app.nodes.get('orderEditTaxControl')),true);
+ assert.equal(app.document.querySelectorAll('.orderEditPrice').length,1);
+ app.api.setUnitPrice('NTW4519JW','225.00');app.api.setQuantity('NTW4519JW','2');
+ app.nodes.get('orderEditTaxRate').value='10.5';app.nodes.get('orderEditTaxRate').events.input();
+ assert.match(app.nodes.get('orderEditTotals').innerHTML,/IVU \(10.5 %\)/);
+ assert.match(app.nodes.get('orderEditTotals').innerHTML,/\$497.25/);
+ app.nodes.get('orderEditModel').value='WEDTEST';app.nodes.get('orderEditAdd').events.click();
+ app.api.setUnitPrice('WEDTEST','10.25');app.api.setQuantity('WEDTEST','3');
+ app.api.removeModel('NTW4519JW');await app.api.saveEdit();
+ const request=app.requests[0];
+ assert.equal(request.ivuRate,10.5);assert.equal(request.action,'staffEdit');
+ assert.equal(request.items.length,1);assert.equal(request.items[0].sku,'WEDTEST');
+ assert.equal(request.items[0].quantity,3);assert.equal(request.items[0].unitPriceCents,1025);
+});
+
+test('clients see approved prices and tax but cannot submit manual pricing changes',async()=>{
+ const detail={...editableFixture(),ivuRate:10.5,lines:[{sku:'NTW4519JW',quantity:1,unit_cents:22500,manual_price:true}]};
+ const app=setup(async()=>({actorType:'client',canCreateForCustomers:false}),{
+  list:()=>({orders:[detail]}),detail:async()=>({order:detail}),edit:async()=>({saved:true})});
+ await app.api.ensure();await app.context.refreshServerOrders();await app.api.edit('own-order');
+ assert.equal(app.visible(app.nodes.get('orderEditTaxControl')),false);
+ assert.equal(app.document.querySelectorAll('.orderEditPrice').length,0);
+ app.api.setUnitPrice('NTW4519JW','1');app.api.setQuantity('NTW4519JW','2');
+ assert.match(app.nodes.get('orderEditTotals').innerHTML,/\$497.25/);
+ await app.api.saveEdit();
+ assert.equal(app.requests[0].ivuRate,undefined);assert.equal(app.requests[0].items[0].unitPriceCents,undefined);
+});
+
+test('invalid manual amounts block saving and pricing changes get a distinct retry fingerprint',async()=>{
+ const detail={...editableFixture(),managementOverride:true,editDeadline:null};
+ const app=setup(undefined,{view:'master',detail:async()=>({order:detail}),edit:async()=>{throw Error('Connection interrupted')}});
+ await app.api.ensure();await app.api.editFromMaster('own-order','one');
+ for(const price of ['','0','-1','1.001','1000001']){
+  app.api.setUnitPrice('NTW4519JW',price);await app.api.saveEdit();
+  assert.match(app.nodes.get('orderEditStatus').textContent,/precio/);
+ }
+ app.api.setUnitPrice('NTW4519JW','225');
+ for(const rate of ['','-1','100.001','10.5555']){
+  app.nodes.get('orderEditTaxRate').value=rate;app.nodes.get('orderEditTaxRate').events.input();
+  assert.match(app.nodes.get('orderEditTotals').textContent,/Revisa/);
+  await app.api.saveEdit();assert.match(app.nodes.get('orderEditStatus').textContent,/IVU/);
+ }
+ assert.equal(app.requests.length,0);
+ const setRate=value=>{app.nodes.get('orderEditTaxRate').value=value;app.nodes.get('orderEditTaxRate').events.input()};
+ setRate('0');await app.api.saveEdit();
+ const storageKey='session:lewar-order-edit:own-order',first=JSON.parse(app.storage.get(storageKey)).fingerprint;
+ await app.api.saveEdit();assert.equal(JSON.parse(app.storage.get(storageKey)).fingerprint,first);
+ app.api.setUnitPrice('NTW4519JW','226');await app.api.saveEdit();
+ const second=JSON.parse(app.storage.get(storageKey)).fingerprint;assert.notEqual(second,first);
+ setRate('10.5');await app.api.saveEdit();assert.notEqual(JSON.parse(app.storage.get(storageKey)).fingerprint,second);
+ assert.equal(app.requests[0].ivuRate,0);
+});
+
 for(const mobile of [false,true]){
  test('a restored session exposes an independent catalog action and selects inline, mobile navigation: '+mobile,async()=>{
   const app=setup(undefined,{view:'catalog',mobile});

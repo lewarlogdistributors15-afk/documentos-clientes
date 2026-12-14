@@ -26,7 +26,7 @@
   catalog.insertBefore(retryContext,catalogStatus.nextSibling);
   const officeNotice='Tienes 15 minutos desde el envío de la orden para hacer cambios. Luego, llama a la oficina al <a href="tel:+17876909715">787-690-9715</a>.';
   const manageSection=document.createElement('section');manageSection.id='view-manageOrders';manageSection.className='hidden';
-  manageSection.innerHTML='<div class="sectionHead"><h2>Gestionar órdenes</h2><button type="button" class="secondary" onclick="refreshServerOrders()">Actualizar</button></div><p class="orderChangeNotice">'+officeNotice+'</p><div id="orderEditPanel" class="panel orderEditPanel" hidden><h3 id="orderEditTitle"></h3><p id="orderEditClock" role="status" aria-live="polite"></p><div id="orderEditRows"></div><div class="orderEditAdd"><label>Buscar modelo<input id="orderEditSearch" type="search" placeholder="Modelo o descripción"></label><label>Modelo<select id="orderEditModel"></select></label><button id="orderEditAdd" type="button" class="secondary">Añadir modelo</button></div><label class="orderEditNotes">Notas de la orden<textarea id="orderEditNote" maxlength="800"></textarea></label><div id="orderEditTotals" class="orderEditTotals"></div><p class="lead">Al guardar se validarán precios y existencias y se enviará la versión actualizada a Lewar.</p><div class="orderEditButtons"><button type="button" id="orderEditClose" class="secondary">Cerrar edición</button><button type="button" id="orderEditSave" class="primary">Guardar cambios</button></div><p id="orderEditStatus" role="status" aria-live="polite"></p></div><div id="manageOrdersWrap" class="panel"></div>';
+  manageSection.innerHTML='<div class="sectionHead"><h2>Gestionar órdenes</h2><button type="button" class="secondary" onclick="refreshServerOrders()">Actualizar</button></div><p class="orderChangeNotice">'+officeNotice+'</p><div id="orderEditPanel" class="panel orderEditPanel" hidden><h3 id="orderEditTitle"></h3><p id="orderEditClock" role="status" aria-live="polite"></p><div id="orderEditRows"></div><div class="orderEditAdd"><label>Buscar modelo<input id="orderEditSearch" type="search" placeholder="Modelo o descripción"></label><label>Modelo<select id="orderEditModel"></select></label><button id="orderEditAdd" type="button" class="secondary">Añadir modelo</button></div><label class="orderEditNotes">Notas de la orden<textarea id="orderEditNote" maxlength="800"></textarea></label><label id="orderEditTaxControl" class="orderEditTaxControl" hidden>IVU (%) de la orden<input id="orderEditTaxRate" type="number" min="0" max="100" step="0.001" inputmode="decimal"></label><div id="orderEditTotals" class="orderEditTotals"></div><p class="lead">Al guardar se validarán precios y existencias y se enviará la versión actualizada a Lewar.</p><div class="orderEditButtons"><button type="button" id="orderEditClose" class="secondary">Cerrar edición</button><button type="button" id="orderEditSave" class="primary">Guardar cambios</button></div><p id="orderEditStatus" role="status" aria-live="polite"></p></div><div id="manageOrdersWrap" class="panel"></div>';
   main.appendChild(manageSection);
   const manageNav=document.createElement('button');manageNav.type='button';manageNav.className='nav';manageNav.dataset.view='manageOrders';manageNav.textContent='Gestionar órdenes';
   manageNav.onclick=()=>showView('manageOrders',manageNav);
@@ -243,22 +243,32 @@
   }
   function editTotals(){
     if(!editing)return {subtotal:0,ivu:0,total:0};
+    const rate=editing.ivuRate;
+    const validRate=Number.isFinite(rate)&&rate>=0&&rate<=100&&Math.abs(rate-Math.round(rate*1000)/1000)<1e-9;
+    let valid=validRate;
     const cents=editing.lines.reduce((sum,line)=>{
       const p=ALL_PRODUCTS.find(item=>item.sku===line.sku);
-      const price=p?unitPriceFor(p,line.quantity):line.unit_cents/100;
-      return sum+(Number.isSafeInteger(line.quantity)&&line.quantity>0?Math.round(price*100)*line.quantity:0);
+      const price=editing.managementOverride||line.manual_price?line.unit_cents:p?Math.round(unitPriceFor(p,line.quantity)*100):line.unit_cents;
+      if(!Number.isSafeInteger(line.quantity)||line.quantity<1||line.quantity>99||!Number.isSafeInteger(price)||price<1||price>100000000){valid=false;return sum;}
+      return sum+price*line.quantity;
     },0);
-    const ivu=Math.round(cents*115/1000);
-    return {subtotal:cents/100,ivu:ivu/100,total:(cents+ivu)/100};
+    const ivu=validRate?Math.round(cents*Math.round(rate*1000)/100000):0;
+    return {valid,rate,subtotal:cents/100,ivu:ivu/100,total:(cents+ivu)/100};
   }
   function renderEditTotals(){
     const totals=editTotals();
-    node('orderEditTotals').innerHTML='<div>Subtotal estimado <b>'+money(totals.subtotal)+'</b></div><div>IVU (11.5 %) <b>'+money(totals.ivu)+'</b></div><div>Total estimado <b>'+money(totals.total)+'</b></div>';
+    node('orderEditTotals').innerHTML=totals.valid?'<div>Subtotal estimado <b>'+money(totals.subtotal)+'</b></div><div>IVU ('+esc(totals.rate)+' %) <b>'+money(totals.ivu)+'</b></div><div>Total estimado <b>'+money(totals.total)+'</b></div>':
+      '<p>Revisa las unidades, los precios y el IVU para calcular el total.</p>';
   }
   function renderEditLines(){
     if(!editing)return;
-    node('orderEditRows').innerHTML='<table class="orderTable"><thead><tr><th>Modelo</th><th>Cantidad</th><th>Acción</th></tr></thead><tbody>'+
-      editing.lines.map(line=>'<tr><td><b>'+esc(line.sku)+'</b></td><td><input class="orderEditQuantity" type="number" min="1" max="99" step="1" value="'+esc(line.quantity)+'" data-sku="'+esc(line.sku)+'" onchange="LewarStaffOrders.setQuantity(this.dataset.sku,this.value)"></td><td><button type="button" class="secondary" data-sku="'+esc(line.sku)+'" onclick="LewarStaffOrders.removeModel(this.dataset.sku)">Quitar</button></td></tr>').join('')+'</tbody></table>';
+    node('orderEditRows').innerHTML='<table class="orderTable"><thead><tr><th>Modelo</th><th>Unidades</th><th>Precio unitario ($)</th><th>Acción</th></tr></thead><tbody>'+
+      editing.lines.map(line=>{
+        const p=ALL_PRODUCTS.find(item=>item.sku===line.sku);
+        const cents=line.manual_price||editing.managementOverride?line.unit_cents:p?Math.round(unitPriceFor(p,line.quantity)*100):line.unit_cents;
+        const price=editing.managementOverride?'<input class="orderEditPrice" aria-label="Precio unitario de '+esc(line.sku)+'" type="number" min="0.01" max="1000000" step="0.01" inputmode="decimal" value="'+(Number.isSafeInteger(cents)?(cents/100).toFixed(2):'')+'" data-sku="'+esc(line.sku)+'" oninput="LewarStaffOrders.setUnitPrice(this.dataset.sku,this.value)">':money(cents/100);
+        return '<tr><td><b>'+esc(line.sku)+'</b></td><td><input class="orderEditQuantity" aria-label="Unidades de '+esc(line.sku)+'" type="number" min="1" max="99" step="1" value="'+esc(line.quantity)+'" data-sku="'+esc(line.sku)+'" onchange="LewarStaffOrders.setQuantity(this.dataset.sku,this.value)"></td><td>'+price+'</td><td><button type="button" class="secondary" data-sku="'+esc(line.sku)+'" onclick="LewarStaffOrders.removeModel(this.dataset.sku)">Quitar</button></td></tr>';
+      }).join('')+'</tbody></table>';
     editModelOptions();renderEditTotals();update();
   }
   async function openEditor(id,masterCustomerId=null){
@@ -271,10 +281,12 @@
       if(version!==revision||currentKey!=='connected')return;
       if(!result.order?.canEdit)throw Error('Esta orden ya no admite cambios por el portal. Llama al 787-690-9715.');
       if(Number.isFinite(Date.parse(result.serverTime)))serverOffset=Date.parse(result.serverTime)-Date.now();
-      editing={...result.order,customerId:masterCustomerId||selected?.id||null,fromMaster:!!masterCustomerId,lines:result.order.lines.map(line=>({...line}))};
+      editing={...result.order,ivuRate:result.order.ivuRate??11.5,customerId:masterCustomerId||selected?.id||null,fromMaster:!!masterCustomerId,lines:result.order.lines.map(line=>({...line}))};
       const destination=masterCustomerId?node('masterOrdersPanel'):manageSection;
       destination.insertBefore(node('orderEditPanel'),masterCustomerId?node('masterOrdersList'):node('manageOrdersWrap'));
       node('orderEditNote').value=editing.note||'';node('orderEditSearch').value='';
+      node('orderEditTaxControl').hidden=!editing.managementOverride;
+      node('orderEditTaxRate').value=String(editing.ivuRate);
       node('orderEditTitle').textContent='Editar '+editing.reference+' · '+editing.customerName;
       node('orderEditStatus').textContent='';node('orderEditPanel').hidden=false;
       if(!masterCustomerId)originalView('manageOrders',manageNav);
@@ -286,19 +298,26 @@
   async function saveEdit(){
     if(!editing||busy||lewarOrderSending)return;
     if(!deadlineOpen(editing)){updateEditorClock();return;}
-    const items=editing.lines.map(line=>({sku:line.sku,quantity:line.quantity}));
+    const items=editing.lines.map(line=>({sku:line.sku,quantity:line.quantity,...(editing.managementOverride?{unitPriceCents:line.unit_cents}:{})}));
     if(!items.length||items.length>30||items.some(line=>!Number.isSafeInteger(line.quantity)||line.quantity<1||line.quantity>99)){
       node('orderEditStatus').textContent='Selecciona de 1 a 30 modelos con cantidades entre 1 y 99.';return;
     }
+    if(editing.managementOverride&&items.some(line=>!Number.isSafeInteger(line.unitPriceCents)||line.unitPriceCents<1||line.unitPriceCents>100000000)){
+      node('orderEditStatus').textContent='Cada precio debe ser mayor que cero y tener hasta 2 decimales.';return;
+    }
+    const pricing=editing.managementOverride?{ivuRate:parseRate(node('orderEditTaxRate').value)}:{};
+    if(editing.managementOverride&&pricing.ivuRate===null){
+      node('orderEditStatus').textContent='El IVU debe ser un porcentaje entre 0 y 100 con hasta 3 decimales.';return;
+    }
     const note=node('orderEditNote').value.trim();
-    const fingerprint=JSON.stringify({orderId:editing.id,expectedRevision:editing.revision,items,note});
+    const fingerprint=JSON.stringify({orderId:editing.id,expectedRevision:editing.revision,items,note,...pricing});
     const storageKey='lewar-order-edit:'+editing.id;
     let pending;try{pending=JSON.parse(sessionStorage.getItem(storageKey)||'null')}catch{}
     const changeKey=pending?.fingerprint===fingerprint&&pending?.key?pending.key:crypto.randomUUID();
     sessionStorage.setItem(storageKey,JSON.stringify({fingerprint,key:changeKey}));
     const version=revision;busy=true;update();node('orderEditStatus').textContent='Guardando cambios de la orden…';
     try{
-      const result=await originalApi(editing.fromMaster?'staffEdit':'edit',{orderId:editing.id,customerId:editing.customerId||undefined,expectedRevision:editing.revision,changeKey,items,note});
+      const result=await originalApi(editing.fromMaster?'staffEdit':'edit',{orderId:editing.id,customerId:editing.customerId||undefined,expectedRevision:editing.revision,changeKey,items,note,...pricing});
       if(version!==revision||currentKey!=='connected')return;
       if(!result.saved)throw Error('No se pudo confirmar el cambio.');
       const reference=editing.reference,fromMaster=editing.fromMaster;sessionStorage.removeItem(storageKey);closeEditor();
@@ -319,15 +338,35 @@
   };
   window.LewarStaffOrders.saveEdit=saveEdit;
   window.LewarStaffOrders.setQuantity=(sku,value)=>{
-    if(!editing||busy)return;const line=editing.lines.find(item=>item.sku===sku);if(line){line.quantity=Number(value);renderEditTotals();}
+    if(!editing||busy)return;const line=editing.lines.find(item=>item.sku===sku);if(line){line.quantity=Number(value);editing.managementOverride?renderEditTotals():renderEditLines();}
   };
+  function parsePrice(value){
+    const text=String(value).trim();
+    if(!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text))return null;
+    const cents=Math.round(Number(text)*100);
+    return Number.isSafeInteger(cents)&&cents>0&&cents<=100000000?cents:null;
+  }
+  function parseRate(value){
+    const text=String(value).trim();
+    if(!/^(?:\d+(?:\.\d{0,3})?|\.\d{1,3})$/.test(text))return null;
+    const rate=Number(text);return Number.isFinite(rate)&&rate>=0&&rate<=100?rate:null;
+  }
+  window.LewarStaffOrders.setUnitPrice=(sku,value)=>{
+    if(!editing?.managementOverride||busy)return;
+    const line=editing.lines.find(item=>item.sku===sku);if(line){line.unit_cents=parsePrice(value);renderEditTotals();}
+  };
+  node('orderEditTaxRate').addEventListener('input',()=>{
+    if(!editing?.managementOverride||busy)return;
+    editing.ivuRate=parseRate(node('orderEditTaxRate').value);renderEditTotals();
+  });
   window.LewarStaffOrders.removeModel=sku=>{if(editing&&!busy){editing.lines=editing.lines.filter(line=>line.sku!==sku);renderEditLines();}};
   node('orderEditSearch').addEventListener('input',editModelOptions);
   node('orderEditAdd').addEventListener('click',()=>{
     if(!editing||busy)return;const sku=node('orderEditModel').value;
     if(!sku||editing.lines.some(line=>line.sku===sku))return;
     if(editing.lines.length>=30){node('orderEditStatus').textContent='Cada orden admite hasta 30 modelos.';return;}
-    editing.lines.push({sku,quantity:1,unit_cents:0});renderEditLines();
+    const p=ALL_PRODUCTS.find(item=>item.sku===sku);
+    editing.lines.push({sku,quantity:1,unit_cents:p?Math.round(unitPriceFor(p,1)*100):0});renderEditLines();
   });
   node('orderEditClose').addEventListener('click',()=>{if(!busy)closeEditor();});
   node('orderEditSave').addEventListener('click',saveEdit);

@@ -107,7 +107,8 @@ function editableOrder(order,customer){
   customerName:order.customer_name,revision:orderRevision(order),status:orderStatus(order),
   editDeadline:customer?.managementOverride?null:editDeadline(order),managementOverride:customer?.managementOverride===true,
   canEdit:canEditOrder(order,customer),canCancel:canCancelOrder(order,customer),
-  lines:order.lines,note:order.note||"",totalCents:order.totals.total_cents};
+  lines:order.lines,note:order.note||"",ivuRate:order.totals.ivu_percent??11.5,
+  subtotalCents:order.totals.subtotal_cents,taxCents:order.totals.ivu_cents,totalCents:order.totals.total_cents};
 }
 async function syncKey(){
  const secret=await api("lewar_order_sync_secret?id=eq.true&select=sync_key&limit=1");
@@ -146,16 +147,27 @@ async function getOrder(id,customerId,table=TAB){
  const list=await api(query(table,{id:"eq."+id,customer_id:"eq."+customerId,select:"*",limit:"1"}));
  return list?.[0]||null;
 }
-async function computeLines(input){
+function ivuUnits(rate){
+ const units=Math.round(rate*1000);
+ if(typeof rate!=="number"||!Number.isFinite(rate)||rate<0||rate>100||Math.abs(rate-units/1000)>1e-9)
+  throw Error("El IVU debe ser un porcentaje entre 0 y 100, con hasta tres decimales.");
+ return units;
+}
+async function computeLines(input,allowPricingOverride=false,previousOrder=null){
  const items=input?.items;
  if(!Array.isArray(items)||items.length<1||items.length>30)throw Error("Selecciona de 1 a 30 equipos.");
- const requested=new Map();
+ const requested=new Map(),manualPrices=new Map();
  for(const row of items){
   const sku=String(row?.sku??"").trim().toUpperCase();
   const q=row?.quantity;
   if(!/^[A-Z0-9][A-Z0-9._ /+()"'-]{0,79}$/.test(sku)||!Number.isSafeInteger(q)||q<1||q>99||requested.has(sku))
    throw Error("Verifica los modelos y las cantidades.");
   requested.set(sku,q);
+  if(allowPricingOverride&&Object.hasOwn(row,"unitPriceCents")){
+   if(!Number.isSafeInteger(row.unitPriceCents)||row.unitPriceCents<=0||row.unitPriceCents>100000000)
+    throw Error("Revisa el precio unitario de "+sku+". Debe ser mayor que cero y tener hasta dos decimales.");
+   manualPrices.set(sku,row.unitPriceCents);
+  }
  }
  const puertoRicoDay=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:"America/Puerto_Rico",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));
  const today=puertoRicoDay.year+"-"+puertoRicoDay.month+"-"+puertoRicoDay.day;
@@ -174,23 +186,27 @@ async function computeLines(input){
  const lines=[];
  for(const [sku,quantity] of requested){
   const s=stocks.get(sku),c=changes.get(sku);
+  const previousLine=previousOrder?.lines?.find(line=>line.sku===sku);
+  const agreedPrice=previousLine?.manual_price===true?previousLine.unit_cents:undefined;
   if(!s||!Number.isSafeInteger(s.onHand))throw Error("El modelo "+sku+" no está autorizado para pedidos.");
   const qty=Number.isSafeInteger(c?.available_qty)?c.available_qty:s.onHand;
   if(qty<quantity)throw Error("La cantidad solicitada de "+sku+" requiere confirmación con Lewar. Ajusta la orden o contacta a nuestro equipo.");
   const promo=promos.get(sku);
   const promoAmount=promo&&quantity>=(promo.volume_min_qty||3)&&Number.isSafeInteger(promo.volume_cents)&&promo.volume_cents>0?promo.volume_cents:promo?.price_cents;
   const tierAmount=quantity>=6?c?.volume_6_cents:quantity>=3?c?.volume_3_cents:c?.sale_cents;
-  const cents=Number.isSafeInteger(promoAmount)&&promoAmount>0?promoAmount:
+  const cents=manualPrices.has(sku)?manualPrices.get(sku):agreedPrice!==undefined?agreedPrice:Number.isSafeInteger(promoAmount)&&promoAmount>0?promoAmount:
     Number.isSafeInteger(tierAmount)&&tierAmount>0?tierAmount:
     Number.isSafeInteger(c?.sale_cents)&&c.sale_cents>0?c.sale_cents:prices.get(sku);
   if(!Number.isSafeInteger(cents)||cents<=0||cents>100000000)throw Error("El precio del modelo "+sku+" está por confirmar.");
-  lines.push({sku,quantity,unit_cents:cents,total_cents:quantity*cents,stock_source:Number.isSafeInteger(c?.available_qty)?"portal":"sap"});
+  lines.push({sku,quantity,unit_cents:cents,total_cents:quantity*cents,stock_source:Number.isSafeInteger(c?.available_qty)?"portal":"sap",
+   ...(manualPrices.has(sku)||agreedPrice!==undefined?{manual_price:true}:{})});
  }
  const subtotal=lines.reduce((a,b)=>a+b.total_cents,0);
  const count=lines.reduce((a,b)=>a+b.quantity,0);
  const discount=0; // No aplicar descuentos globales adicionales sin aprobación de Karla.
- const ivu=Math.round((subtotal-discount)*115/1000);
- return {lines,totals:{subtotal_cents:subtotal,discount_cents:discount,ivu_cents:ivu,total_cents:subtotal-discount+ivu,ivu_percent:11.5,stock_date:snapshot.as_of,unit_count:count}};
+ const rateUnits=ivuUnits(allowPricingOverride&&Object.hasOwn(input,"ivuRate")?input.ivuRate:previousOrder?.totals?.ivu_percent??11.5);
+ const ivu=Math.round((subtotal-discount)*rateUnits/100000);
+ return {lines,totals:{subtotal_cents:subtotal,discount_cents:discount,ivu_cents:ivu,total_cents:subtotal-discount+ivu,ivu_percent:rateUnits/1000,stock_date:snapshot.as_of,unit_count:count}};
 }
 function b64(bytes){
  let out="";for(let i=0;i<bytes.length;i+=32768)out+=String.fromCharCode(...bytes.slice(i,i+32768));
@@ -198,6 +214,7 @@ function b64(bytes){
 }
 async function createPdf(order,demo=false){
  const cancelled=orderStatus(order)==="cancelled";
+ const taxRate=order.totals.ivu_percent??11.5;
  const doc=await PDFDocument.create();
  const font=await doc.embedFont(StandardFonts.Helvetica);
  const bold=await doc.embedFont(StandardFonts.HelveticaBold);
@@ -266,7 +283,7 @@ async function createPdf(order,demo=false){
   txt(String(l.quantity),311,y-3,9);
   txt("EA",350,y-3,9);
   txt(USD(l.unit_cents),402,y-3,9);
-  txt("11.500",473,y-3,8);
+  txt(Number(taxRate).toFixed(3),473,y-3,8);
   txt(USD(l.total_cents),527,y-3,9);
   txt("Modelo "+l.sku+"  |  Series: pendientes de facturacion",68,y-18,7,false,gray);
   line(38,y-25,574,y-25,light,.65);
@@ -285,12 +302,12 @@ async function createPdf(order,demo=false){
  txt(USD(order.totals.subtotal_cents),511,y,9,true);
  y-=22;
  txt("IVU",40,y,9);
- txt("11.500",151,y,9);
+ txt(Number(taxRate).toFixed(3),151,y,9);
  txt(USD(order.totals.subtotal_cents-order.totals.discount_cents),221,y,9);
  txt(USD(order.totals.ivu_cents),309,y,9);
  txt("Descuento",399,y,9);
  txt("-"+USD(order.totals.discount_cents),511,y,9,true);y-=22;
- txt("IVU 11.5%",399,y,9);
+ txt("IVU "+taxRate+"%",399,y,9);
  txt(USD(order.totals.ivu_cents),511,y,9,true);y-=28;
  line(389,y+12,574,y+12,blue,1);
  page.drawRectangle({x:390,y:y-14,width:4,height:25,color:gold});
@@ -342,7 +359,7 @@ async function sendEmail(order,pdf){
  "",
  "Subtotal: "+USD(order.totals.subtotal_cents),
  "Descuento: -"+USD(order.totals.discount_cents),
- "IVU estimado: "+USD(order.totals.ivu_cents),
+ "IVU estimado ("+(order.totals.ivu_percent??11.5)+"%): "+USD(order.totals.ivu_cents),
  "TOTAL ESTIMADO: "+USD(order.totals.total_cents),
  "Notas del cliente: "+(order.note||"Sin notas"),
  "",
@@ -493,7 +510,7 @@ Deno.serve(async req=>{
      changed={...row,totals:{...row.totals,order_status:"cancelled",cancelled_at:stamp,
       cancelled_by_staff:{id:staff.id,username:staff.username,name:staff.display_name}}};
     }else{
-     let computed;try{computed=await computeLines(body)}catch(error){return err(error.message||"Revisa los modelos y cantidades.",422,origin);}
+     let computed;try{computed=await computeLines(body,customer.managementOverride===true,row)}catch(error){return err(error.message||"Revisa los modelos y cantidades.",422,origin);}
      changed={...row,lines:computed.lines,note:String(body.note||"").trim().slice(0,800),
       totals:{...row.totals,...computed.totals,last_edited_at:stamp,last_edited_by:staff?
        {type:"staff",id:staff.id,username:staff.username,name:staff.display_name,scope:customer.managementOverride?"administration":"self_service"}:{type:"client",id:customer.id,name:customer.name}}};

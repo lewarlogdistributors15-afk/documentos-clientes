@@ -20,6 +20,11 @@
 .orderEditPanel h3{font-size:20px;margin:0 0 10px}
 .orderEditPanel input,.orderEditPanel select,.orderEditPanel textarea{min-height:44px;font-size:16px;padding:10px;border:1px solid #adc7df;border-radius:7px;min-width:0}
 .orderEditQuantity{width:90px}
+.orderEditPrice{width:140px}
+#orderEditRows{overflow-x:auto}
+.orderEditTaxControl{display:grid;gap:7px;max-width:220px;margin:18px 0 0 auto;font-size:14px;font-weight:700}
+.orderEditTaxControl[hidden]{display:none}
+.orderEditTaxControl input{width:100%}
 .orderEditAdd{display:grid;grid-template-columns:1fr 1.5fr auto;gap:12px;align-items:end;margin:18px 0}
 .orderEditAdd label,.orderEditNotes{display:grid;gap:7px;font-size:14px;font-weight:700}
 .orderEditNotes textarea{width:100%;min-height:90px;resize:vertical}
