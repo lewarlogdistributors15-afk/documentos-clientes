@@ -10,7 +10,7 @@ const staffId='33333333-3333-4333-8333-333333333333';
 const orderId='44444444-4444-4444-8444-444444444444';
 const auth={sessionToken:'a'.repeat(64),deviceId:'test-device-12345678901234567890'};
 
-function setup({username='ksola',role='admin',enabled=true,active=true,actor='staff',customerActive=true,ownerId=null,bootstrapOk=true,existing=null,order=null,syncFailure=null,syncRecovery=null,financeStatus='pending_invoice',financeInvoice=null,financeReadFail=false}={}){
+function setup({username='ksola',role='admin',enabled=true,active=true,actor='staff',customerActive=true,ownerId=null,bootstrapOk=true,existing=null,order=null,syncFailure=null,syncRecovery=null,financeStatus='pending_invoice',financeInvoice=null,financeReadFail=false,requiresDetails=false,catalogPolicy='general'}={}){
   let handler;
   let stored=structuredClone(order);
   const writes=[],calls=[],syncRequests=[];
@@ -25,8 +25,9 @@ function setup({username='ksola',role='admin',enabled=true,active=true,actor='st
     else if(path==='lewar_b2b_owner')value=ownerId?[{staff_id:ownerId}]:[];
     else if(path==='lewar_b2b_staff_access')value=[{portal_role:role==='admin'?'admin':'catalog'}];
     else if(path==='portal_client_customers'){
-      const id=uri.searchParams.get('id')?.replace('eq.','');
-      value=[{id,name:id===alice?'Cliente Uno':'Cliente Dos',client_code:id===alice?'01':'02',active:customerActive}];
+      const filter=uri.searchParams.get('id')||'';
+      const ids=filter.startsWith('in.(')?filter.slice(4,-1).split(','):[filter.replace('eq.','')];
+      value=ids.map(id=>({id,name:id===alice?'Cliente Uno':'Cliente Dos',client_code:id===alice?'01':'02',active:customerActive,requires_order_details:requiresDetails,catalog_policy:catalogPolicy}));
     }else if(path==='lewar_general_portal_orders'){
       if(options.method==='POST'){writes.push(body);value=[{...body,id:orderId,created_at:'2026-12-08T15:00:00Z'}];}
       else if(options.method==='PATCH'){
@@ -397,9 +398,10 @@ test('PDF lines, tax details and summary display the approved prices and selecte
   Deno:{env:{get:()=>''},serve(){}}});
  vm.runInContext(source,context);
  const order=ownedOrder();order.lines[0]={...order.lines[0],quantity:2,unit_cents:22500,total_cents:45000};
+ Object.assign(order.totals,{delivery_town:'Mayaguez',ordered_by:'Maria Perez'});
  Object.assign(order.totals,{subtotal_cents:45000,ivu_percent:10.5,ivu_cents:4725,total_cents:49725});
  context.testOrder=order;await vm.runInContext('createPdf(testOrder)',context);
- for(const value of ['225.00','450.00','47.25','497.25','10.500','IVU 10.5%'])assert.ok(texts.some(text=>text.includes(value)),value+' appears in PDF');
+ for(const value of ['225.00','450.00','47.25','497.25','10.500','IVU 10.5%','Mayaguez','Maria Perez'])assert.ok(texts.some(text=>text.includes(value)),value+' appears in PDF');
  assert.equal(texts.includes('11.500'),false);
 });
 
@@ -435,5 +437,38 @@ test('master cancellation blocks unauthorized identities, customers, stale revis
  assert.equal((await invoiced.request({action:'staffList'})).body.orders[0].canCancel,false);
  assert.equal((await invoiced.request({action:'staffDetail',orderId,customerId:alice})).body.order.canCancel,false);
  assert.equal((await invoiced.request(request)).status,409);assert.equal(invoiced.calls.filter(call=>call.method==='PATCH').length,0);
+});
+
+for(const actor of ['client','staff']){
+ test(actor+' company orders require a town and requester and retain them through finance and edits',async()=>{
+  const create={action:'create',customerId:alice,requestKey:'55555555-5555-4555-8555-555555555555',items:[{sku:'NTW4519JW',quantity:1}]};
+  for(const fields of [{},{deliveryTown:'Mayagüez'},{orderedBy:'María Pérez'},{deliveryTown:' ',orderedBy:'María Pérez'}]){
+   const app=setup({actor,requiresDetails:true});const result=await app.request({...create,...fields});
+   assert.equal(result.status,422);assert.equal(app.writes.length,0);
+  }
+  const app=setup({actor,requiresDetails:true});
+  const result=await app.request({...create,deliveryTown:' Mayagüez ',orderedBy:' María  Pérez '});
+  assert.equal(result.status,201);assert.equal(app.writes[0].totals.delivery_town,'Mayagüez');
+  assert.equal(app.writes[0].totals.ordered_by,'María Pérez');assert.equal(app.syncRequests[0].order.totals.ordered_by,'María Pérez');
+  const order={...ownedOrder(),totals:{...ownedOrder().totals,delivery_town:'Mayagüez',ordered_by:'María Pérez'}};
+  const edit=setup({actor,requiresDetails:true,order});
+  assert.equal((await edit.request({action:'edit',orderId,customerId:alice,expectedRevision:0,items:create.items})).status,200);
+  assert.equal(edit.order.totals.delivery_town,'Mayagüez');assert.equal(edit.order.totals.ordered_by,'María Pérez');
+ });
+}
+
+test('the private pending catalog blocks regular and master submissions even with browser override flags',async()=>{
+ for(const [actor,action] of [['client','create'],['staff','create'],['staff','staffEdit']]){
+  const app=setup({actor,requiresDetails:true,catalogPolicy:'pending_private',order:ownedOrder()});
+  const result=await app.request({action,orderId,customerId:alice,expectedRevision:0,requestKey:'55555555-5555-4555-8555-555555555555',
+   deliveryTown:'Mayagüez',orderedBy:'María Pérez',catalogPending:false,items:[{sku:'NTW4519JW',quantity:1,unitPriceCents:1}]});
+  assert.equal(result.status,423);assert.match(result.body.error,/lista oficial/);assert.equal(app.writes.length,0);
+  assert.equal(app.calls.filter(call=>call.method==='PATCH').length,0);
+ }
+ const app=setup({actor:'client',requiresDetails:true,catalogPolicy:'pending_private'});
+ const context=await app.request({action:'orderContext',customerId:bob});
+ assert.equal(context.body.customer.id,alice);assert.equal(context.body.customer.catalogPending,true);assert.equal(context.body.customer.requiresOrderDetails,true);
+ const staff=await setup({requiresDetails:true}).request({action:'orderContext'});
+ assert.equal(staff.body.customers[0].requiresOrderDetails,true);
 });
 

@@ -95,6 +95,14 @@ export function makeStockHandler({url, serviceKey, request = fetch}) {
         }
         if(photoSku!==null)return await replaceProductPhoto({req,sku,actor:access.actor,rpc,json,url,storage});
         if(body.action)return await masterAction(rpc,json,access,body);
+        if(access.actor?.type==='client'&&access.actor.id){
+          const profileResponse=await rpc('portal_client_customers?'+new URLSearchParams({id:'eq.'+access.actor.id,select:'catalog_policy',limit:'1'}));
+          if(!profileResponse.ok)throw Error('customer policy');
+          const [profile]=await profileResponse.json();
+          if(!profile)throw Error('customer policy missing');
+          if(profile.catalog_policy==='pending_private')return json({schema:3,asOf:null,items:[],salePrices:[],productEdits:[],promoRules:[],master:false,
+            catalogPending:true,customerDisplayName:access.actor.name||null,watermarkLabel:watermarkForActor(access.actor)});
+        }
         actor=access.actor;
       }
       const columns=key===null?'as_of,items,portal_sale_items':'as_of,items,price_items';

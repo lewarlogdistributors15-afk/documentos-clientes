@@ -27,6 +27,20 @@ function setup(row=fixture, promoRules=[], productEdits=[]){
 }
 const client=(token,fields={})=>new Request('https://stock.example/',{method:'POST',headers:{Origin:origin},body:JSON.stringify({...fields,sessionToken:token,deviceId:'test-device'})});
 const erp=value=>new Request('https://stock.example/',{method:'POST',headers:{'X-Lewar-Stock-Key':value}});
+
+test('a pending private customer catalog never receives general prices, products or stock',async()=>{
+ const calls=[];
+ const handler=makeStockHandler({url:'https://supabase.example',serviceKey:'fixture-service-key',request:async(url)=>{
+  calls.push(url);
+  if(url.includes('portal_access_bootstrap'))return Response.json({ok:true,actor:{type:'client',id:'me-salve-id',name:'Me Salvé'}});
+  if(url.includes('portal_client_customers'))return Response.json([{catalog_policy:'pending_private'}]);
+  throw Error('General catalog must not be queried');
+ }});
+ const result=await handler(client('c'.repeat(32)));assert.equal(result.status,200);
+ const data=await result.json();assert.equal(data.catalogPending,true);assert.deepEqual(data.items,[]);assert.deepEqual(data.salePrices,[]);
+ assert.deepEqual(data.productEdits,[]);assert.deepEqual(data.promoRules,[]);
+ assert.equal(calls.some(url=>url.includes('lewar_stock_snapshot')),false);
+});
 test('portal PIN shows availability status and the ERP retains exact stock',async()=>{
   const {handler}=setup();
   const b2b=await handler(client('c'.repeat(32))),internal=await handler(erp(key));

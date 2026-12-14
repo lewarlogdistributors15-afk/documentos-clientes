@@ -26,7 +26,7 @@
   catalog.insertBefore(retryContext,catalogStatus.nextSibling);
   const officeNotice='Tienes 15 minutos desde el envío de la orden para hacer cambios. Luego, llama a la oficina al <a href="tel:+17876909715">787-690-9715</a>.';
   const manageSection=document.createElement('section');manageSection.id='view-manageOrders';manageSection.className='hidden';
-  manageSection.innerHTML='<div class="sectionHead"><h2>Gestionar órdenes</h2><button type="button" class="secondary" onclick="refreshServerOrders()">Actualizar</button></div><p class="orderChangeNotice">'+officeNotice+'</p><div id="orderEditPanel" class="panel orderEditPanel" hidden><h3 id="orderEditTitle"></h3><p id="orderEditClock" role="status" aria-live="polite"></p><div id="orderEditRows"></div><div class="orderEditAdd"><label>Buscar modelo<input id="orderEditSearch" type="search" placeholder="Modelo o descripción"></label><label>Modelo<select id="orderEditModel"></select></label><button id="orderEditAdd" type="button" class="secondary">Añadir modelo</button></div><label class="orderEditNotes">Notas de la orden<textarea id="orderEditNote" maxlength="800"></textarea></label><label id="orderEditTaxControl" class="orderEditTaxControl" hidden>IVU (%) de la orden<input id="orderEditTaxRate" type="number" min="0" max="100" step="0.001" inputmode="decimal"></label><div id="orderEditTotals" class="orderEditTotals"></div><p class="lead">Al guardar se validarán precios y existencias y se enviará la versión actualizada a Lewar.</p><div class="orderEditButtons"><button type="button" id="orderEditClose" class="secondary">Cerrar edición</button><button type="button" id="orderEditSave" class="primary">Guardar cambios</button></div><p id="orderEditStatus" role="status" aria-live="polite"></p></div><div id="manageOrdersWrap" class="panel"></div>';
+  manageSection.innerHTML='<div class="sectionHead"><h2>Gestionar órdenes</h2><button type="button" class="secondary" onclick="refreshServerOrders()">Actualizar</button></div><p class="orderChangeNotice">'+officeNotice+'</p><div id="orderEditPanel" class="panel orderEditPanel" hidden><h3 id="orderEditTitle"></h3><p id="orderEditClock" role="status" aria-live="polite"></p><div id="orderEditRows"></div><div class="orderEditAdd"><label>Buscar modelo<input id="orderEditSearch" type="search" placeholder="Modelo o descripción"></label><label>Modelo<select id="orderEditModel"></select></label><button id="orderEditAdd" type="button" class="secondary">Añadir modelo</button></div><div id="orderEditDelivery" class="companyOrderFields" hidden><p>Pueblo y solicitante son obligatorios para esta cuenta general.</p><label>Pueblo de entrega<input id="orderEditTown" type="text" maxlength="80" autocomplete="address-level2"></label><label>Nombre de quien hace la orden<input id="orderEditOrderedBy" type="text" maxlength="120" autocomplete="name"></label></div><label class="orderEditNotes">Notas de la orden<textarea id="orderEditNote" maxlength="800"></textarea></label><label id="orderEditTaxControl" class="orderEditTaxControl" hidden>IVU (%) de la orden<input id="orderEditTaxRate" type="number" min="0" max="100" step="0.001" inputmode="decimal"></label><div id="orderEditTotals" class="orderEditTotals"></div><p class="lead">Al guardar se validarán precios y existencias y se enviará la versión actualizada a Lewar.</p><div class="orderEditButtons"><button type="button" id="orderEditClose" class="secondary">Cerrar edición</button><button type="button" id="orderEditSave" class="primary">Guardar cambios</button></div><p id="orderEditStatus" role="status" aria-live="polite"></p></div><div id="manageOrdersWrap" class="panel"></div>';
   main.appendChild(manageSection);
   const manageNav=document.createElement('button');manageNav.type='button';manageNav.className='nav';manageNav.dataset.view='manageOrders';manageNav.textContent='Gestionar órdenes';
   manageNav.onclick=()=>showView('manageOrders',manageNav);
@@ -48,6 +48,20 @@
   let context=null,selected=null,contextToken='',loading=null,busy=false,revision=0,historyVersion=0,editing=null,serverOffset=0;
   let selectorOpen=false,contextError='';
   const node=id=>document.getElementById(id);
+  const deliveryFields=document.createElement('div');deliveryFields.className='companyOrderFields';deliveryFields.hidden=true;
+  deliveryFields.innerHTML='<p>Completa estos datos para enviar la orden de esta cuenta general.</p><label>Pueblo de entrega<input id="orderDeliveryTown" type="text" maxlength="80" autocomplete="address-level2" placeholder="Ej. Mayagüez"></label><label>Nombre de quien hace la orden<input id="orderOrderedBy" type="text" maxlength="120" autocomplete="name" placeholder="Nombre y apellido"></label><p id="companyOrderStatus" role="status" aria-live="polite"></p>';
+  node('view-cart').insertBefore(deliveryFields,node('view-cart').firstChild);
+  const pendingCatalogMessage='El catálogo exclusivo de Me Salvé está pendiente de su lista oficial de productos y precios. Las órdenes estarán disponibles cuando se publique esa lista.';
+  function currentRules(){return context?.actorType==='staff'?selected:context?.customer;}
+  function deliveryText(value,max){const text=String(value||'').normalize('NFKC').replace(/\s+/g,' ').trim();return text.length>=2&&text.length<=max&&/[\p{L}]/u.test(text)?text:null;}
+  function deliveryValues(edit=false){
+    const required=edit?editing?.requiresOrderDetails:currentRules()?.requiresOrderDetails;
+    if(!required)return {};
+    const deliveryTown=deliveryText(node(edit?'orderEditTown':'orderDeliveryTown').value,80),orderedBy=deliveryText(node(edit?'orderEditOrderedBy':'orderOrderedBy').value,120);
+    if(!deliveryTown)throw Error('Completa el pueblo de entrega.');
+    if(!orderedBy)throw Error('Completa el nombre de quien hace la orden.');
+    return {deliveryTown,orderedBy};
+  }
   function closeEditor(){editing=null;node('orderEditPanel').hidden=true;node('orderEditStatus').textContent='';}
 
   function cartKey(){
@@ -55,12 +69,18 @@
   }
   function loadCart(){
     let saved={};try{saved=JSON.parse(localStorage.getItem(cartKey())||'{}')}catch{}
+    if(currentRules()?.catalogPending)saved={};
     cart=Object.fromEntries(Object.entries(saved&&typeof saved==='object'?saved:{}).filter(([sku,qty])=>
       Number.isSafeInteger(qty)&&qty>0&&qty<=99&&ALL_PRODUCTS.some(p=>p.sku===sku)));
     updateCartBubble();renderCart();
   }
   function update(){
     const mayCreate=context?.canCreateForCustomers===true;
+    const rules=currentRules(),catalogPending=rules?.catalogPending===true;
+    main.classList.toggle('companyCatalogPending',catalogPending);
+    deliveryFields.hidden=!rules?.requiresOrderDetails||catalogPending;
+    for(const id of ['orderDeliveryTown','orderOrderedBy']){node(id).required=!!rules?.requiresOrderDetails;node(id).disabled=busy;}
+    let deliveryComplete=true;try{deliveryValues();node('companyOrderStatus').textContent='';}catch(error){deliveryComplete=false;node('companyOrderStatus').textContent=error.message;}
     const inCatalog=!catalog.classList.contains('hidden');
     const destination=inCatalog?catalog:main;
     if(bar.parentElement!==destination){
@@ -70,10 +90,10 @@
     startOrder.hidden=!mayCreate;
     startOrder.setAttribute('aria-expanded',String(mayCreate&&inCatalog&&selectorOpen));
     startOrder.disabled=busy;
-    catalogStatus.hidden=currentKey!=='connected'||(!mayCreate&&!loading&&!contextError);
+    catalogStatus.hidden=currentKey!=='connected'||(!mayCreate&&!loading&&!contextError&&!catalogPending);
     retryContext.hidden=currentKey!=='connected'||!contextError;
     retryContext.disabled=!!loading;
-    catalogStatus.textContent=contextError?'No se pudieron cargar las opciones de orden. '+contextError:
+    catalogStatus.textContent=catalogPending?'Me Salvé · Catálogo exclusivo pendiente.':contextError?'No se pudieron cargar las opciones de orden. '+contextError:
       loading&&!context?'Cargando opciones de orden…':
       selected?'Orden para: '+selected.name+(selected.clientCode?' · '+selected.clientCode:'')+'. Añade productos del catálogo y revisa el carrito.':
       'Pulsa el botón, selecciona el cliente y añade productos de este catálogo.';
@@ -83,7 +103,7 @@
       message.textContent=selected?'Orden para: '+selected.name+(selected.clientCode?' · '+selected.clientCode:''):'Selecciona un cliente para preparar su orden. Cada cliente tiene su propio carrito.';
     }
     const send=document.getElementById('sendOrderButton');
-    if(send)send.disabled=busy||!context||(context.actorType==='staff'&&(!context.canCreateForCustomers||!selected));
+    if(send)send.disabled=busy||!context||catalogPending||!deliveryComplete||(context.actorType==='staff'&&(!context.canCreateForCustomers||!selected));
     const mayManage=context?.actorType==='client'||context?.canCancelOwnOrders===true;
     for(const button of [manageNav,mobileManage])button.style.display=mayManage?'':'none';
     for(const control of node('orderEditPanel').querySelectorAll('input,select,textarea,button'))control.disabled=busy;
@@ -103,6 +123,7 @@
     revision++;context=null;selected=null;contextToken='';loading=null;busy=false;
     selectorOpen=false;contextError='';
     search.value='';select.replaceChildren();bar.hidden=true;
+    node('orderDeliveryTown').value='';node('orderOrderedBy').value='';
     closeEditor();historyVersion++;orders=[];cart={};updateCartBubble();renderOrders();renderCart();update();
   }
   async function ensure(){
@@ -114,7 +135,9 @@
     contextError='';
     const request=lewarOrderApi('orderContext').then(value=>{
       if(version!==revision||token!==lewarOrderSession().sessionToken)throw Error('La sesión cambió. Vuelve a seleccionar el cliente.');
-      context=value;selected=null;options();loadCart();update();return context;
+      context=value;selected=null;options();loadCart();update();window.renderCatalog?.();
+      if(currentRules()?.catalogPending&&!node('view-home').classList.contains('hidden'))window.showView('catalog');
+      return context;
     }).catch(error=>{
       if(version===revision&&token===lewarOrderSession().sessionToken){contextError=error.message||'Vuelve a intentarlo.';update();}
       throw error;
@@ -125,6 +148,7 @@
   async function fields(action){
     if(!['create','list','pdf','cancel','detail','edit'].includes(action))return {};
     const state=await ensure();
+    if(['create','edit'].includes(action)&&currentRules()?.catalogPending)throw Error(pendingCatalogMessage);
     if(state.actorType!=='staff')return {};
     if(!state.canCreateForCustomers)throw Error('Tu acceso no está habilitado para crear órdenes a nombre de clientes.');
     if(!selected)throw Error('Selecciona el cliente de la orden en la parte superior del portal.');
@@ -136,13 +160,15 @@
     selectorOpen=!selected;
     closeEditor();loadCart();orders=[];historyVersion++;renderOrders();
     for(const id of ['orderNotes','customerConfirmationEmail']){const node=document.getElementById(id);if(node)node.value='';}
+    node('orderDeliveryTown').value='';node('orderOrderedBy').value='';
     const consent=document.getElementById('customerEmailConsent');if(consent)consent.checked=false;
-    update();
+    update();window.renderCatalog?.();
     document.getElementById('ordersStatus').textContent=selected?'Órdenes de '+selected.name+'.':'Selecciona un cliente para consultar sus órdenes.';
     if(selected)refreshServerOrders();
   });
   search.addEventListener('input',options);
   function canAdd(){
+    if(currentRules()?.catalogPending){alert(pendingCatalogMessage);return false;}
     if(context&&(context.actorType!=='staff'||(context.canCreateForCustomers&&selected))&&!busy)return true;
     alert(busy?'Espera a que termine el envío de la orden.':'Selecciona primero el cliente de la orden.');return false;
   }
@@ -151,7 +177,17 @@
   // Install the same order flow for the hosted page and the custom-domain HTML.
   const originalApi=window.lewarOrderApi,originalAdd=window.addQuantity;
   const originalView=window.showView,originalCart=window.renderCart;
+  const originalCatalog=window.renderCatalog;
+  window.renderCatalog=function(){
+    if(currentRules()?.catalogPending){
+      const grid=node('catalogGrid');if(grid)grid.innerHTML='<p class="orderChangeNotice">'+pendingCatalogMessage+'</p>';
+      const source=node('catalogSourceNote');if(source)source.textContent='Catálogo exclusivo de Me Salvé · pendiente de lista oficial.';
+      return;
+    }
+    return originalCatalog?.apply(this,arguments);
+  };
   window.showView=function(view,button){
+    if(currentRules()?.catalogPending&&['home','promos','promotions','favorites','detail'].includes(view))view='catalog';
     if(view==='manageOrders'&&!(context?.actorType==='client'||context?.canCancelOwnOrders===true))return;
     originalView(view,button);
     update();
@@ -164,6 +200,7 @@
     for(const row of node('cartTotals').querySelectorAll('.discount'))row.remove();
     return result;
   };
+  for(const id of ['orderDeliveryTown','orderOrderedBy'])node(id).addEventListener('input',update);
   window.lewarOrderApi=async (action,provided={})=>originalApi(action,{...provided,...await fields(action)});
   window.saveCart=()=>localStorage.setItem(cartKey(),JSON.stringify(cart));
   window.addQuantity=(sku,quantity)=>canAdd()&&originalAdd(sku,quantity);
@@ -171,7 +208,7 @@
     const wraps=[node('ordersWrap'),node('manageOrdersWrap')];
     if(!orders.length){for(const wrap of wraps)wrap.innerHTML='<div class="empty">Todavía no hay órdenes registradas para esta cuenta.</div>';return;}
     const table='<table class="orderTable"><thead><tr><th># Orden</th><th>Fecha</th><th>Estado</th><th>Total</th><th>Documento</th><th>Acciones</th></tr></thead><tbody>'+
-      orders.map(order=>'<tr><td><b>'+esc(order.id)+'</b></td><td>'+esc(order.date)+'</td><td><span class="status '+statusClass(order.status)+'">'+esc(order.status)+'</span></td><td><b>'+money(order.total)+'</b></td><td>'+
+      orders.map(order=>'<tr><td><b>'+esc(order.id)+'</b>'+(order.deliveryTown?'<small class="orderFulfillment">Entrega: '+esc(order.deliveryTown)+'<br>Solicitante: '+esc(order.orderedBy)+'</small>':'')+'</td><td>'+esc(order.date)+'</td><td><span class="status '+statusClass(order.status)+'">'+esc(order.status)+'</span></td><td><b>'+money(order.total)+'</b></td><td>'+
         (order.serverId?'<button class="pdfBtn" data-order-id="'+esc(order.serverId)+'" onclick="downloadOrderPdf(this.dataset.orderId)">Descargar PDF</button>':'')+'</td><td>'+
         (order.canEdit&&deadlineOpen(order)?'<button type="button" class="editOrderBtn" data-order-id="'+esc(order.serverId)+'" onclick="LewarStaffOrders.edit(this.dataset.orderId)"'+(busy?' disabled':'')+'>Editar orden</button>':'')+
         (order.canCancel&&deadlineOpen(order)?'<button type="button" class="cancelOrderBtn" data-order-id="'+esc(order.serverId)+'" onclick="LewarStaffOrders.cancel(this.dataset.orderId)"'+(busy?' disabled':'')+'>Cancelar orden</button>':'')+
@@ -215,6 +252,7 @@
         date:new Date(row.createdAt).toLocaleDateString('es-PR',{timeZone:'America/Puerto_Rico'}),
         status:row.status==='cancelled'?'Cancelada':'Pendiente de facturar',canCancel:row.canCancel===true,canEdit:row.canEdit===true,
         editDeadline:row.editDeadline,revision:row.revision,
+        deliveryTown:row.deliveryTown,orderedBy:row.orderedBy,
         emailStatus:row.emailStatus,agingSyncStatus:row.agingSyncStatus||'pending',total:row.totalCents/100}));
       renderOrders();
       document.getElementById('ordersStatus').textContent=selected?'Órdenes de '+selected.name+'.':'Historial de órdenes recibidas y canceladas.';
@@ -285,6 +323,8 @@
       const destination=masterCustomerId?node('masterOrdersPanel'):manageSection;
       destination.insertBefore(node('orderEditPanel'),masterCustomerId?node('masterOrdersList'):node('manageOrdersWrap'));
       node('orderEditNote').value=editing.note||'';node('orderEditSearch').value='';
+      node('orderEditDelivery').hidden=!editing.requiresOrderDetails;
+      node('orderEditTown').value=editing.deliveryTown||'';node('orderEditOrderedBy').value=editing.orderedBy||'';
       node('orderEditTaxControl').hidden=!editing.managementOverride;
       node('orderEditTaxRate').value=String(editing.ivuRate);
       node('orderEditTitle').textContent='Editar '+editing.reference+' · '+editing.customerName;
@@ -310,14 +350,15 @@
       node('orderEditStatus').textContent='El IVU debe ser un porcentaje entre 0 y 100 con hasta 3 decimales.';return;
     }
     const note=node('orderEditNote').value.trim();
-    const fingerprint=JSON.stringify({orderId:editing.id,expectedRevision:editing.revision,items,note,...pricing});
+    let delivery;try{delivery=deliveryValues(true);}catch(error){node('orderEditStatus').textContent=error.message;return;}
+    const fingerprint=JSON.stringify({orderId:editing.id,expectedRevision:editing.revision,items,note,...pricing,...delivery});
     const storageKey='lewar-order-edit:'+editing.id;
     let pending;try{pending=JSON.parse(sessionStorage.getItem(storageKey)||'null')}catch{}
     const changeKey=pending?.fingerprint===fingerprint&&pending?.key?pending.key:crypto.randomUUID();
     sessionStorage.setItem(storageKey,JSON.stringify({fingerprint,key:changeKey}));
     const version=revision;busy=true;update();node('orderEditStatus').textContent='Guardando cambios de la orden…';
     try{
-      const result=await originalApi(editing.fromMaster?'staffEdit':'edit',{orderId:editing.id,customerId:editing.customerId||undefined,expectedRevision:editing.revision,changeKey,items,note,...pricing});
+      const result=await originalApi(editing.fromMaster?'staffEdit':'edit',{orderId:editing.id,customerId:editing.customerId||undefined,expectedRevision:editing.revision,changeKey,items,note,...pricing,...delivery});
       if(version!==revision||currentKey!=='connected')return;
       if(!result.saved)throw Error('No se pudo confirmar el cambio.');
       const reference=editing.reference,fromMaster=editing.fromMaster;sessionStorage.removeItem(storageKey);closeEditor();
@@ -411,10 +452,11 @@
     if(lewarOrderSending||busy)return;
     const entries=Object.entries(cart);
     if(!entries.length){alert('El carrito está vacío.');return;}
-    let totals,customerFields;
-    try{customerFields=await fields('create');totals=calculateOrderTotals();}catch(error){alert(error.message);return;}
+    let totals,customerFields,delivery;
+    try{customerFields=await fields('create');delivery=deliveryValues();totals=calculateOrderTotals();}catch(error){alert(error.message);return;}
     const customerName=selected?.name||CLIENTS[currentKey].name;
     if(!confirm('CONFIRMAR SOLICITUD DE PEDIDO\n\nCliente: '+customerName+'\nSubtotal: '+money(totals.subtotal)+
+      (delivery.deliveryTown?'\nPueblo de entrega: '+delivery.deliveryTown+'\nSolicitada por: '+delivery.orderedBy:'')+
       '\nIVU estimado (11.5%): '+money(totals.ivu)+'\nTOTAL: '+money(totals.total)+
       '\n\nLa orden se guardará a nombre de este cliente y se notificará al equipo de Lewar. Tendrás 15 minutos para hacer cambios; después llama al 787-690-9715.'))return;
     const note=document.getElementById('orderNotes')?.value?.trim()||'';
@@ -424,19 +466,20 @@
       if(!document.getElementById('customerEmailConsent')?.checked){alert('Confirma que la dirección de correo ingresada es correcta.');return;}
     }
     const items=entries.map(([sku,quantity])=>({sku,quantity}));
-    const fingerprint=JSON.stringify({items,note,customerConfirmationEmail,customerId:customerFields.customerId||null});
+    const fingerprint=JSON.stringify({items,note,customerConfirmationEmail,customerId:customerFields.customerId||null,...delivery});
     let pending;try{pending=JSON.parse(sessionStorage.getItem('lewar-order-pending')||'null')}catch{}
     const requestKey=pending?.fingerprint===fingerprint&&pending?.key?pending.key:crypto.randomUUID();
     sessionStorage.setItem('lewar-order-pending',JSON.stringify({fingerprint,key:requestKey}));
     lewarOrderSending=true;busy=true;update();
     const button=document.getElementById('sendOrderButton');if(button)button.textContent='Registrando pedido…';
     try{
-      const result=await window.lewarOrderApi('create',{requestKey,items,note,customerConfirmationEmail});
+      const result=await window.lewarOrderApi('create',{requestKey,items,note,customerConfirmationEmail,...delivery});
       if(!result.saved)throw Error('El pedido no pudo confirmarse.');
       sessionStorage.removeItem('lewar-order-pending');
       orders.unshift({id:result.reference,serverId:result.id,date:new Date().toLocaleDateString('es-PR'),total:result.totalCents/100,
         status:'Pendiente de facturar',emailStatus:result.emailStatus,agingSyncStatus:result.agingSyncStatus||'pending'});
       cart={};window.saveCart();updateCartBubble();renderCart();renderOrders();showView('orders');
+      node('orderDeliveryTown').value='';node('orderOrderedBy').value='';
       if(result.pdfBase64)lewarDownloadB64PDF(result.pdfBase64,result.reference+'.pdf');
       const aging=result.agingSyncStatus==='synced'?'Registrada como pendiente de facturar.':'La sincronización con el aging está pendiente; la orden quedó guardada.';
       const notice=result.emailStatus==='sent'?'Aviso interno aceptado.':'Aviso interno pendiente de seguimiento.';

@@ -27,3 +27,9 @@ El listado de órdenes del Panel maestro muestra «Editar orden» y «Cancelar o
 `node --test portal-lewar-b2b/tests/account.test.mjs`
 
 Pruebas de aislamiento, sesiones vencidas, identidad manipulada, fallos de la fuente, separación de sucursales, saldos, pagos y sintaxis. Además se verificó en navegador la ficha de una sola foto y el flujo de consulta con datos ficticios aislados.
+
+## Cuentas generales por empresa
+
+Ahorro Muebles y Me Salvé usan una cuenta general por empresa, con sesiones separadas por dispositivo para sus sucursales. El pueblo de entrega y el nombre del solicitante son obligatorios al crear o editar sus órdenes; se validan también en el servidor y se conservan en el historial, PDF, correo y copia de Finanzas. El responsable de Lewar se registra aparte del nombre declarado por el solicitante.
+
+Me Salvé permanece con `catalog_policy=pending_private` hasta recibir su lista oficial. La cuenta no recibe productos, precios ni promociones generales y el servidor bloquea nuevas órdenes o ediciones, incluso desde administración. La ruta anterior de pedidos remite a estas cuentas al Portal General para evitar envíos sin los campos obligatorios. La migración `20261214190000_shared_company_orders.sql` preserva las funciones y límites de las demás cuentas. Los PIN no se guardan en el repositorio.

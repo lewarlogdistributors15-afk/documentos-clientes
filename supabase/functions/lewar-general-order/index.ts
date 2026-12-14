@@ -62,7 +62,7 @@ async function authorized(body,manager=null){
      !orderCustomers(bootstrap).some(c=>c.id===body.customerId))return null;
   id=body.customerId;
  }else if(bootstrap.actor?.type!=="client")return null;
- const customers=await api(query("portal_client_customers",{id:"eq."+id,select:"id,name,client_code,active",limit:"1"}));
+ const customers=await api(query("portal_client_customers",{id:"eq."+id,select:"id,name,client_code,active,requires_order_details,catalog_policy",limit:"1"}));
  const customer=customers?.[0];
  return customer?.active?{...customer,orderingStaff:staff,managementOverride:!!manager}:null;
 }
@@ -107,9 +107,22 @@ function editableOrder(order,customer){
  return {id:order.id,reference:orderReference(order.id),createdAt:order.created_at,
   customerName:order.customer_name,revision:orderRevision(order),status:orderStatus(order),
   editDeadline:customer?.managementOverride?null:editDeadline(order),managementOverride:customer?.managementOverride===true,
-  canEdit:canEditOrder(order,customer),canCancel:canCancelOrder(order,customer),
+  canEdit:customer?.catalog_policy!=="pending_private"&&canEditOrder(order,customer),canCancel:canCancelOrder(order,customer),
+  requiresOrderDetails:customer?.requires_order_details===true,
+  deliveryTown:order.totals.delivery_town||"",orderedBy:order.totals.ordered_by||"",
   lines:order.lines,note:order.note||"",ivuRate:order.totals.ivu_percent??11.5,
   subtotalCents:order.totals.subtotal_cents,taxCents:order.totals.ivu_cents,totalCents:order.totals.total_cents};
+}
+function orderDelivery(body,customer,previous=null){
+ if(!customer.requires_order_details)return {};
+ function required(value,label,max){
+  if(typeof value!=="string"||/[\u0000-\u001f\u007f]/.test(value))throw Error("Completa "+label+".");
+  const text=value.normalize("NFKC").replace(/\s+/g," ").trim();
+  if(text.length<2||text.length>max||!/[\p{L}]/u.test(text))throw Error("Completa "+label+".");
+  return text;
+ }
+ return {delivery_town:required(body.deliveryTown===undefined?previous?.totals?.delivery_town:body.deliveryTown,"el pueblo de entrega",80),
+  ordered_by:required(body.orderedBy===undefined?previous?.totals?.ordered_by:body.orderedBy,"el nombre de quien hace la orden",120)};
 }
 async function syncKey(){
  const secret=await api("lewar_order_sync_secret?id=eq.true&select=sync_key&limit=1");
@@ -270,10 +283,10 @@ async function createPdf(order,demo=false){
  field("Cliente",order.customer_name,38,y,320);
  field("Codigo cliente",order.customer_code||"Por confirmar",387,y,185);
  y-=52;
- field("Referencia de cliente",order.totals.created_by_staff?"Preparada por "+order.totals.created_by_staff.name:"Solicitud desde Portal General",38,y,320);
+ field("Referencia de cliente",order.totals.ordered_by?"Solicitada por "+order.totals.ordered_by:order.totals.created_by_staff?"Preparada por "+order.totals.created_by_staff.name:"Solicitud desde Portal General",38,y,320);
  field("Terminos de pago","Por confirmar",387,y,185);
  y-=51;
- field("Direccion de entrega","Pendiente de confirmacion",38,y,535);
+ field("Pueblo de entrega",order.totals.delivery_town||"Pendiente de confirmacion",38,y,535);
  y-=54;
  cols();
  for(let i=0;i<order.lines.length;i++){
@@ -353,6 +366,7 @@ async function sendEmail(order,pdf){
  "Cliente: "+order.customer_name,
  "Codigo cliente: "+(order.customer_code||"Pendiente de vincular"),
  "Preparada por: "+(order.totals.created_by_staff?.name||"Cliente desde su cuenta"),
+ ...(order.totals.ordered_by?["Solicitada por: "+order.totals.ordered_by,"Pueblo de entrega: "+order.totals.delivery_town]:[]),
  "Fecha: "+order.created_at,
  "Corte de inventario: "+order.totals.stock_date,
  "",
@@ -382,6 +396,7 @@ async function sendClientConfirmation(order,pdf){
   "",
   "Referencia: "+ref,
   "Cliente: "+order.customer_name,
+  ...(order.totals.ordered_by?["Solicitada por: "+order.totals.ordered_by,"Pueblo de entrega: "+order.totals.delivery_town]:[]),
   "Total estimado: "+USD(order.totals.total_cents),
   "Articulos: "+order.lines.map(l=>l.quantity+" x "+l.sku).join(", "),
   "",
@@ -425,10 +440,16 @@ Deno.serve(async req=>{
    const bootstrap=await orderBootstrap(body);
    if(!bootstrap)return err("Debes iniciar sesion con tu PIN autorizado.",401,origin);
    const staff=await orderingStaff(bootstrap);
+   const choices=staff?orderCustomers(bootstrap):[];
+   const ids=staff?choices.map(c=>c.id):bootstrap.actor?.type==="client"?[bootstrap.actor.id]:[];
+   const profiles=ids.length?await api(query("portal_client_customers",{id:"in.("+ids.join(",")+")",active:"eq.true",select:"id,name,client_code,requires_order_details,catalog_policy",limit:"1000"})):[];
+   const rules=new Map(profiles.map(c=>[c.id,c]));
+   const flags=c=>({...((rules.get(c.id)||c).requires_order_details?{requiresOrderDetails:true}:{}),...((rules.get(c.id)||c).catalog_policy==="pending_private"?{catalogPending:true}:{})});
    return json({ok:true,actorType:bootstrap.actor?.type,
     canCreateForCustomers:!!staff,canCancelOwnOrders:staff?.username==="ksola"&&staff.role==="admin",canManageOrders:staff?.canManageOrders===true,
     staff:staff?{id:staff.id,name:staff.display_name}:null,
-    customers:staff?orderCustomers(bootstrap).map(c=>({id:c.id,name:c.name,clientCode:c.clientCode||""})):[]
+    customer:!staff&&profiles[0]?{id:profiles[0].id,name:profiles[0].name,clientCode:profiles[0].client_code||"",...flags(profiles[0])}:null,
+    customers:choices.map(c=>({id:c.id,name:c.name,clientCode:c.clientCode||"",...flags(c)}))
    },200,origin);
   }
   if(body.action==="staffList"||body.action==="staffPdf"){
@@ -441,6 +462,7 @@ Deno.serve(async req=>{
      id:row.id,reference:"LG-"+row.id.slice(0,8).toUpperCase(),
      customerId:row.customer_id,customerName:row.customer_name,customerCode:row.customer_code||"",
      totalCents:row.totals.total_cents,createdAt:row.created_at,
+     deliveryTown:row.totals.delivery_town||"",orderedBy:row.totals.ordered_by||"",
      emailStatus:row.email_status,clientEmailStatus:row.client_email_status,
      agingSyncStatus:row.aging_sync_status,hasClientEmail:!!row.customer_email,status:states.get(row.id)?.status||orderStatus(row),
      managementOverride:staff.canManageOrders===true,
@@ -461,12 +483,15 @@ Deno.serve(async req=>{
   if(!customer)return err("Debes iniciar sesion como cliente autorizado.",401,origin);
   const demo=customer.client_code===DEMO_CUSTOMER_CODE&&customer.name===DEMO_CUSTOMER_NAME;
   const table=demo?DEMO_TAB:TAB;
+  if(customer.catalog_policy==="pending_private"&&["create","edit","staffEdit"].includes(body.action))
+   return err("El catálogo exclusivo de Me Salvé está pendiente de su lista oficial de productos y precios. Todavía no se pueden enviar órdenes para esta cuenta.",423,origin);
   if(body.action==="list"){
    const select=demo?"id,created_at,totals":"id,created_at,totals,email_status,aging_sync_status";
    const rows=await api(query(table,{customer_id:"eq."+customer.id,select,order:"created_at.desc",limit:"100"}));
    return json({ok:true,serverTime:new Date().toISOString(),orders:rows.map(r=>({
     id:r.id,reference:orderReference(r.id,demo),createdAt:r.created_at,
     totalCents:r.totals.total_cents,emailStatus:demo?"demo":r.email_status,
+    deliveryTown:r.totals.delivery_town||"",orderedBy:r.totals.ordered_by||"",
     status:orderStatus(r),canCancel:!demo&&canCancelOrder(r,customer),canEdit:!demo&&canEditOrder(r,customer),
     editDeadline:editDeadline(r),revision:orderRevision(r),
     cancelledAt:r.totals.cancelled_at||null,agingSyncStatus:r.aging_sync_status||null
@@ -513,9 +538,9 @@ Deno.serve(async req=>{
       cancelled_by_staff:{id:staff.id,username:staff.username,name:staff.display_name,
        ...(customer.managementOverride?{type:"staff",scope:"administration"}:{})}}};
     }else{
-     let computed;try{computed=await computeLines(body,customer.managementOverride===true,row)}catch(error){return err(error.message||"Revisa los modelos y cantidades.",422,origin);}
+     let computed,delivery;try{delivery=orderDelivery(body,customer,row);computed=await computeLines(body,customer.managementOverride===true,row)}catch(error){return err(error.message||"Revisa los modelos y cantidades.",422,origin);}
      changed={...row,lines:computed.lines,note:String(body.note||"").trim().slice(0,800),
-      totals:{...row.totals,...computed.totals,last_edited_at:stamp,last_edited_by:staff?
+      totals:{...row.totals,...computed.totals,...delivery,last_edited_at:stamp,last_edited_by:staff?
        {type:"staff",id:staff.id,username:staff.username,name:staff.display_name,scope:customer.managementOverride?"administration":"self_service"}:{type:"client",id:customer.id,name:customer.name}}};
     }
     changed.totals={...changed.totals,order_revision:expectedRevision+1,last_change_key:changeKey};
@@ -557,12 +582,12 @@ Deno.serve(async req=>{
   }
   const recent=await api(query(table,{customer_id:"eq."+customer.id,created_at:"gte."+new Date(Date.now()-10*60*1000).toISOString(),select:"id",limit:"5"}));
   if(recent.length>=5)return err("Demasiadas solicitudes recientes. Contacta a Lewar para continuar.",429,origin);
-  let computed;
-  try{computed=await computeLines(body)}catch(e){return err(e.message||"Revisa la orden.",422,origin);}
+  let computed,delivery;
+  try{delivery=orderDelivery(body,customer);computed=await computeLines(body)}catch(e){return err(e.message||"Revisa la orden.",422,origin);}
   const notes=String(body.note||"").trim().slice(0,800);
   const record={
    request_key:requestKey,customer_id:customer.id,customer_name:customer.name,
-   customer_code:customer.client_code||null,lines:computed.lines,totals:computed.totals,note:notes
+   customer_code:customer.client_code||null,lines:computed.lines,totals:{...computed.totals,...delivery},note:notes
   };
   if(customer.orderingStaff){
    const staff=customer.orderingStaff;

@@ -118,7 +118,7 @@ function setup(reply=()=>Promise.resolve(structuredClone(staffContext)),options=
     calculateOrderTotals:()=>({subtotal:400,discount:0,ivu:46,total:446}),money:amount=>'$'+amount,unitPriceFor:()=>400,
     esc:value=>String(value),statusClass:status=>status==='Cancelada'?'cancelled':'ok',
     confirm:message=>{confirmations.push(message);return options.confirm?options.confirm(message):true;},showView(view){navigations.push(view);showView(view)},
-    updateCartBubble(){},renderCart(){},renderOrders(){},refreshServerOrders(){},alert:message=>alerts.push(message)});
+    updateCartBubble(){},renderCart(){},renderCatalog(){document.getElementById('catalogGrid').textContent='Catálogo general';},renderOrders(){},refreshServerOrders(){},alert:message=>alerts.push(message)});
   context.window=context;
   vm.runInContext(source,context);
   context.saveCart=()=>context.localStorage.setItem(context.window.LewarStaffOrders.cartKey(),JSON.stringify(context.cart));
@@ -467,5 +467,44 @@ test('staff without permission cannot expose or submit the customer order action
  await assert.rejects(app.api.fields('create'),/no está habilitado/);
  assert.equal(app.nodes.get('sendOrderButton').disabled,true);
  assert.deepEqual(app.navigations,[]);
+});
+
+test('a shared company order stays blocked until town and requester are completed',async()=>{
+ const company={...staffContext,customers:staffContext.customers.map(c=>({...c,requiresOrderDetails:true}))};
+ const app=setup(async()=>company);await app.api.ensure();app.choose('one');app.context.cart={NTW4519JW:1};
+ assert.equal(app.nodes.get('sendOrderButton').disabled,true);
+ await app.context.placeOrder();assert.equal(app.requests.length,0);
+ app.nodes.get('orderDeliveryTown').value='Mayagüez';app.nodes.get('orderDeliveryTown').events.input();
+ assert.equal(app.nodes.get('sendOrderButton').disabled,true);
+ app.nodes.get('orderOrderedBy').value='María Pérez';app.nodes.get('orderOrderedBy').events.input();
+ assert.equal(app.nodes.get('sendOrderButton').disabled,false);
+ await app.context.placeOrder();assert.equal(app.requests[0].deliveryTown,'Mayagüez');assert.equal(app.requests[0].orderedBy,'María Pérez');
+ assert.match(app.confirmations[0],/Pueblo de entrega: Mayagüez/);assert.match(app.confirmations[0],/Solicitada por: María Pérez/);
+ assert.equal(app.nodes.get('orderOrderedBy').value,'');
+});
+
+test('the private pending catalog hides general products for clients and staff and prevents ordering',async()=>{
+ for(const actorType of ['client','staff']){
+  const company={id:'one',name:'Me Salvé',requiresOrderDetails:true,catalogPending:true};
+  const context=actorType==='staff'?{...staffContext,customers:[company,staffContext.customers[1]]}:{actorType,canCreateForCustomers:false,customer:company};
+  const app=setup(async()=>context,{view:'catalog'});await app.api.ensure();if(actorType==='staff')app.choose('one');
+  assert.match(app.nodes.get('catalogGrid').innerHTML,/lista oficial/);assert.equal(app.api.canAdd(),false);
+  assert.equal(app.nodes.get('sendOrderButton').disabled,true);
+  app.context.cart={NTW4519JW:1};await app.context.placeOrder();assert.equal(app.requests.length,0);
+  await assert.rejects(app.api.fields('create'),/lista oficial/);
+  if(actorType==='staff'){
+   app.choose('two');assert.equal(app.api.canAdd(),true);assert.equal(app.nodes.get('catalogGrid').textContent,'Catálogo general');
+  }
+ }
+});
+
+test('editing a company order retains its delivery and requester and refuses a blank requester',async()=>{
+ const detail={...editableFixture(),managementOverride:true,editDeadline:null,requiresOrderDetails:true,deliveryTown:'Ponce',orderedBy:'Ana Torres'};
+ const app=setup(undefined,{view:'master',detail:async()=>({order:detail}),edit:async()=>({saved:true})});
+ app.context.LewarMaster={refreshOrders:async()=>{}};await app.api.ensure();await app.api.editFromMaster('own-order','one');
+ assert.equal(app.nodes.get('orderEditDelivery').hidden,false);assert.equal(app.nodes.get('orderEditTown').value,'Ponce');
+ app.nodes.get('orderEditOrderedBy').value='';await app.api.saveEdit();assert.equal(app.requests.length,0);
+ app.nodes.get('orderEditTown').value='Aguadilla';app.nodes.get('orderEditOrderedBy').value='Luis Rivera';await app.api.saveEdit();
+ assert.equal(app.requests[0].deliveryTown,'Aguadilla');assert.equal(app.requests[0].orderedBy,'Luis Rivera');
 });
 

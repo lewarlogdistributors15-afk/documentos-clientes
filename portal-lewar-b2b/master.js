@@ -591,7 +591,8 @@
           const cancelTitle=item.status==='invoiced'?'La orden ya está facturada.':item.status==='cancelled'?'Orden cancelada.':
             item.canCancel?'Cancelar orden pendiente desde administración.':'Cancelación disponible para Emmanuel y Karla desde el Panel maestro.';
           return '<tr><td><b>'+safe(item.reference)+'</b></td>'+
-            '<td>'+safe(item.customerName)+(item.customerCode?' <small>'+safe(item.customerCode)+'</small>':'')+'</td>'+
+            '<td>'+safe(item.customerName)+(item.customerCode?' <small>'+safe(item.customerCode)+'</small>':'')+
+            (item.deliveryTown?'<small class="orderFulfillment">Entrega: '+safe(item.deliveryTown)+'<br>Solicitante: '+safe(item.orderedBy||'')+'</small>':'')+'</td>'+
             '<td>'+safe(date)+'</td><td><b>'+orderMoney(item.totalCents)+'</b></td>'+
             '<td>'+safe(aging)+'</td><td>'+safe(email+customer)+'</td>'+
             '<td><div class="orderDocumentActions"><button class="pdfBtn" type="button" data-order-action="pdf" data-order-id="'+safe(item.id)+'">Ver PDF</button>'+
