@@ -8,12 +8,13 @@ const source=await readFile(new URL('./index.ts',import.meta.url),'utf8');
 const key='a'.repeat(64),id='44444444-4444-4444-8444-444444444444';
 const customerId='11111111-1111-4111-8111-111111111111',requestKey='55555555-5555-4555-8555-555555555555';
 const author={id:'33333333-3333-4333-8333-333333333333',username:'ksola',name:'Karla Solá'};
-const envelope=()=>({id,requestKey,customerId,customerName:'Test customer',createdAt:new Date().toISOString(),
+const changeKey='66666666-6666-4666-8666-666666666666';
+const envelope=()=>({id,requestKey,customerId,changeKey,expectedRevision:0,customerName:'Test customer',createdAt:new Date().toISOString(),notes:'Original note',
  lines:[{sku:'TEST',quantity:1,unit_cents:40000,total_cents:40000}],
  totals:{subtotal_cents:40000,discount_cents:0,ivu_cents:4600,total_cents:44600,
-  created_by_staff:author,cancelled_by_staff:author,cancelled_at:new Date().toISOString()}});
+  created_by_staff:author,cancelled_by_staff:author,cancelled_at:new Date().toISOString(),order_revision:1,last_change_key:changeKey,last_edited_by:{...author,type:'staff'}}});
 function setup({status='pending_invoice',invoice=null,missing=false,race=false}={}){
- let handler,current=missing?null:{source_order_id:id,source_request_key:requestKey,customer_id:customerId,status,invoice_number:invoice,invoiced_at:invoice?new Date().toISOString():null,notes:'Original note'};
+ let handler,current=missing?null:{source_order_id:id,source_request_key:requestKey,customer_id:customerId,status,source_revision:0,invoice_number:invoice,invoiced_at:invoice?new Date().toISOString():null,notes:'Original note'};
  const writes=[];
  const fetch=async(url,options)=>{
   const uri=new URL(url),method=options.method;
@@ -24,6 +25,7 @@ function setup({status='pending_invoice',invoice=null,missing=false,race=false}=
    const body=JSON.parse(options.body);writes.push({method,body});
    assert.equal(uri.searchParams.get('status'),'eq.pending_invoice');
    assert.equal(uri.searchParams.get('invoice_number'),'is.null');
+   assert.equal(uri.searchParams.get('source_revision'),'eq.'+current.source_revision);
    if(race){current.status='invoiced';current.invoice_number='AR-123';return Response.json([]);}
    current={...current,...body};return Response.json([current]);
   }
@@ -38,8 +40,8 @@ function setup({status='pending_invoice',invoice=null,missing=false,race=false}=
 }
 test('cancellation updates the pending pipeline and preserves the audit note',async()=>{
  const app=setup();assert.equal((await app.request()).status,200);
- assert.equal(app.row.status,'cancelled');assert.match(app.row.notes,/Original note\nCancelada por Karla/);
- assert.equal((await app.request()).body.alreadyCancelled,true);assert.equal(app.writes.length,1);
+ assert.equal(app.row.status,'cancelled');assert.equal(app.row.source_totals.cancelled_by_staff.username,'ksola');
+ assert.equal((await app.request()).body.alreadyUpdated,true);assert.equal(app.writes.length,1);
  assert.equal((await app.request('create')).body.status,'cancelled');
 });
 test('cancellation of an unsynchronized order creates a cancelled pipeline entry',async()=>{
@@ -58,4 +60,27 @@ test('a mismatched requester cannot cancel a pipeline entry',async()=>{
 test('a cancellation requires the same authorized creator',async()=>{
  const app=setup(),body=envelope();body.totals.cancelled_by_staff={...author,username:'ldonate'};
  assert.equal((await app.request('cancel',body)).status,403);assert.equal(app.writes.length,0);
+});
+
+test('editing updates the current pipeline once and rejects a competing stale change',async()=>{
+ const app=setup(),body=envelope();body.lines[0].quantity=2;body.lines[0].total_cents=80000;
+ Object.assign(body.totals,{subtotal_cents:80000,ivu_cents:9200,total_cents:89200});
+ const result=await app.request('update',body);
+ assert.equal(result.status,200);assert.equal(app.row.total_cents,89200);assert.equal(app.row.source_revision,1);
+ assert.equal((await app.request('update',body)).body.alreadyUpdated,true);
+ assert.equal((await app.request('update',{...body,changeKey:'77777777-7777-4777-8777-777777777777'})).status,409);
+ assert.equal(app.writes.length,1);
+});
+test('new changes stop at 15 minutes, while an accepted request remains safely retryable',async()=>{
+ const app=setup(),expired={...envelope(),createdAt:new Date(Date.now()-15*60*1000).toISOString()};
+ assert.equal((await app.request('update',expired)).status,410);assert.equal(app.writes.length,0);
+ assert.equal((await app.request('update')).status,200);
+ const replay=await app.request('changeStatus',expired);
+ assert.equal(replay.status,200);assert.equal(replay.body.alreadyUpdated,true);assert.equal(app.writes.length,1);
+});
+test('a client editor must match the order customer',async()=>{
+ const app=setup(),body=envelope();body.totals.last_edited_by={type:'client',id:customerId};
+ assert.equal((await app.request('update',body)).status,200);
+ const other=setup();body.totals.last_edited_by.id=author.id;
+ assert.equal((await other.request('update',body)).status,403);assert.equal(other.writes.length,0);
 });

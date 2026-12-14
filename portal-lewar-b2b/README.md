@@ -16,7 +16,9 @@ El acceso de demostración del catálogo no autoriza consultar balances. El cat�
 
 ## Verificación
 
-Karla puede cancelar desde «Mis órdenes» los pedidos creados con su cuenta. El servidor valida su sesión, el cliente y la autoría; Finanzas bloquea la cancelación cuando la orden ya tiene factura. La cancelación conserva el pedido y registra la fecha y la persona responsable, también en el PDF y el listado administrativo. Los totales del carrito muestran subtotal, IVU y total, sin la fila de descuento por volumen.
+La pestaña «Gestionar órdenes» permite a los clientes editar los pedidos de su cuenta y a Karla editar y cancelar los pedidos creados por ella. El plazo es de 15 minutos desde el envío original: se valida en el servidor y no se reinicia al guardar. Al vencer aparece el teléfono de la oficina, 787-690-9715. Se pueden añadir o quitar modelos y cambiar cantidades y notas; el servidor recalcula precios, existencias e IVU. Las revisiones actualizan Finanzas y el PDF y notifican la nueva versión por el flujo de correo existente. Los cambios repetidos usan una referencia estable para evitar duplicados, y una revisión anterior no sobrescribe otra más reciente. Las órdenes facturadas no admiten cambios. Las canceladas se conservan en el historial con fecha y autoría. Los totales del carrito muestran subtotal, IVU y total, sin la fila de descuento por volumen, también cuando el dominio carga la copia anterior del HTML.
+
+`supabase/portal_order_edit_window.sql` agrega al espejo de Finanzas las columnas de revisión y reintento. No cambia permisos ni datos de facturas.
 
 `node --test supabase/functions/lewar-general-order/index.test.mjs supabase/functions/portal-order-aging-sync/index.test.mjs portal-lewar-b2b/tests/staff-orders.test.mjs portal-lewar-b2b/tests/account-client.test.mjs`
 

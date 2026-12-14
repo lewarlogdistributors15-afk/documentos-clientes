@@ -10,7 +10,7 @@ const staffId='33333333-3333-4333-8333-333333333333';
 const orderId='44444444-4444-4444-8444-444444444444';
 const auth={sessionToken:'a'.repeat(64),deviceId:'test-device-12345678901234567890'};
 
-function setup({username='ksola',role='admin',enabled=true,active=true,actor='staff',customerActive=true,existing=null,order=null,syncFailure=null}={}){
+function setup({username='ksola',role='admin',enabled=true,active=true,actor='staff',customerActive=true,existing=null,order=null,syncFailure=null,syncRecovery=null}={}){
   let handler;
   let stored=structuredClone(order);
   const writes=[],calls=[],syncRequests=[];
@@ -29,6 +29,7 @@ function setup({username='ksola',role='admin',enabled=true,active=true,actor='st
       if(options.method==='POST'){writes.push(body);value=[{...body,id:orderId,created_at:'2026-12-08T15:00:00Z'}];}
       else if(options.method==='PATCH'){
         if(!stored)return new Response(null,{status:204});
+        if(!uri.searchParams.has('totals')){stored={...stored,...body};return new Response(null,{status:204});}
         assert.deepEqual(JSON.parse(uri.searchParams.get('totals').slice(3)),stored.totals);
         stored={...stored,...body};value=[stored];
       }
@@ -40,12 +41,12 @@ function setup({username='ksola',role='admin',enabled=true,active=true,actor='st
     else throw Error('Unexpected request: '+url);
     return Response.json(value);
   };
-  const context=vm.createContext({URLSearchParams,Response,Request,AbortSignal,Intl,Date,Uint8Array,btoa,console,fetch,syncRequests,syncFailure,
+  const context=vm.createContext({URLSearchParams,Response,Request,AbortSignal,Intl,Date,Uint8Array,btoa,console,fetch,syncRequests,syncFailure,syncRecovery,
     Deno:{env:{get:key=>key==='SUPABASE_URL'?'https://test.invalid':'test-secret'},serve:fn=>{handler=fn;}}});
   vm.runInContext(source,context);
-  vm.runInContext('createPdf=async()=>new Uint8Array([1,2]);syncAging=async(order,action)=>{syncRequests.push({order,action});if(syncFailure){const error=Error(syncFailure.message);error.status=syncFailure.status;throw error;}return {ok:true}};sendEmail=async()=>"mock-email";sendClientConfirmation=async()=>({skipped:true});',context);
+  vm.runInContext('createPdf=async()=>new Uint8Array([1,2]);syncAging=async(order,action)=>{syncRequests.push({order,action});if(action==="changeStatus"&&syncRecovery)return {ok:true,order:syncRecovery};if(syncFailure||action==="changeStatus"){const error=Error(syncFailure?.message||"Llama al 787-690-9715");error.status=syncFailure?.status||410;throw error;}return {ok:true,order:{lines:order.lines,totals:order.totals,note:order.note}}};sendEmail=async()=>"mock-email";sendClientConfirmation=async()=>({skipped:true});',context);
   const request=async fields=>{
-    const response=await handler(new Request('https://test.invalid/functions/v1/lewar-general-order',{method:'POST',headers:{Origin:'https://www.lewardistributors.com','Content-Type':'application/json'},body:JSON.stringify({...auth,...fields})}));
+    const response=await handler(new Request('https://test.invalid/functions/v1/lewar-general-order',{method:'POST',headers:{Origin:'https://www.lewardistributors.com','Content-Type':'application/json'},body:JSON.stringify({...auth,changeKey:'66666666-6666-4666-8666-666666666666',...fields})}));
     return {status:response.status,body:await response.json()};
   };
   return {request,writes,calls,syncRequests,get order(){return stored;}};
@@ -104,8 +105,9 @@ test('missing or malformed sessions never reach the database',async()=>{
   assert.equal(app.calls.length,0);
 });
 
-const ownedOrder=()=>({id:orderId,customer_id:alice,created_at:'2026-12-08T15:00:00Z',
- totals:{total_cents:44600,created_by_staff:{id:staffId,username:'ksola',name:'Karla Solá'}}});
+const ownedOrder=()=>({id:orderId,customer_id:alice,customer_name:'Cliente Uno',request_key:'55555555-5555-4555-8555-555555555555',created_at:new Date(Date.now()-60000).toISOString(),
+ lines:[{sku:'NTW4519JW',quantity:1,unit_cents:40000,total_cents:40000}],note:'Nota original',
+ totals:{subtotal_cents:40000,discount_cents:0,ivu_cents:4600,total_cents:44600,created_by_staff:{id:staffId,username:'ksola',name:'Karla Solá'}}});
 test('Karla can cancel her own order and the cancellation is idempotent',async()=>{
  const app=setup({order:ownedOrder()});
  const result=await app.request({action:'cancel',customerId:alice,orderId,cancelled_by_staff:{id:bob}});
@@ -149,4 +151,68 @@ test('history exposes cancellation only for the authenticated author and preserv
  const history=await app.request({action:'list',customerId:alice});
  assert.equal(history.body.orders[0].canCancel,false);
  assert.equal(history.body.orders[0].status,'cancelled');
+});
+
+test('customers and Karla can edit models, quantities and notes within the original 15-minute window',async()=>{
+ for(const actor of ['client','staff']){
+  const original=ownedOrder(),app=setup({actor,order:original});
+  const result=await app.request({action:'edit',orderId,customerId:alice,expectedRevision:0,items:[{sku:'NTW4519JW',quantity:3}],note:'Entregar el viernes',totalCents:1});
+  assert.equal(result.status,200);assert.equal(result.body.saved,true);
+  assert.equal(app.order.created_at,original.created_at);
+  assert.equal(app.order.lines[0].quantity,3);assert.equal(app.order.totals.total_cents,133800);
+  assert.equal(app.order.note,'Entregar el viernes');assert.equal(app.order.totals.order_revision,1);
+  assert.equal(app.order.totals.created_by_staff.username,'ksola');
+  assert.equal(app.order.totals.last_edited_by.type,actor);
+  assert.equal(app.syncRequests[0].action,'update');
+ }
+});
+test('expired changes are blocked by the server even when the browser submits a fresh date',async()=>{
+ const order=ownedOrder();order.created_at=new Date(Date.now()-15*60*1000).toISOString();
+ const app=setup({order,actor:'client'});
+ const detail=await app.request({action:'detail',orderId});
+ assert.equal(detail.body.order.canEdit,false);
+ const result=await app.request({action:'edit',orderId,expectedRevision:0,createdAt:new Date().toISOString(),items:[{sku:'NTW4519JW',quantity:2}]});
+ assert.equal(result.status,410);assert.match(result.body.error,/787-690-9715/);
+ assert.equal(app.order.totals.order_revision,undefined);assert.equal(app.calls.filter(call=>call.method==='PATCH').length,0);
+});
+test('Karla cancellation also stops at the 15-minute deadline',async()=>{
+ const order=ownedOrder();order.created_at=new Date(Date.now()-16*60*1000).toISOString();
+ const app=setup({order});
+ assert.equal((await app.request({action:'list',customerId:alice})).body.orders[0].canCancel,false);
+ assert.equal((await app.request({action:'cancel',orderId,customerId:alice})).status,410);
+ assert.equal(app.calls.filter(call=>call.method==='PATCH').length,0);
+});
+test('edits are idempotent and a stale browser cannot overwrite a newer revision',async()=>{
+ const app=setup({order:ownedOrder(),actor:'client'});
+ const request={action:'edit',orderId,expectedRevision:0,items:[{sku:'NTW4519JW',quantity:2}]};
+ assert.equal((await app.request(request)).status,200);
+ assert.equal((await app.request(request)).body.alreadyUpdated,true);
+ assert.equal(app.syncRequests.length,1);
+ assert.equal((await app.request({...request,changeKey:'77777777-7777-4777-8777-777777777777'})).status,409);
+ assert.equal(app.order.lines[0].quantity,2);
+});
+test('sellers, other customers and other creators cannot edit unauthorized orders',async()=>{
+ const request={action:'edit',orderId,customerId:alice,expectedRevision:0,items:[{sku:'NTW4519JW',quantity:2}]};
+ const seller=setup({username:'ldonate',role:'seller',order:ownedOrder()});
+ assert.equal((await seller.request(request)).status,403);
+ const foreign=ownedOrder();foreign.customer_id=bob;
+ assert.equal((await setup({actor:'client',order:foreign}).request(request)).status,404);
+ const other=ownedOrder();other.totals.created_by_staff.id=bob;
+ assert.equal((await setup({order:other}).request(request)).status,403);
+});
+test('invalid stock and cancelled orders cannot be edited',async()=>{
+ const app=setup({actor:'client',order:ownedOrder()});
+ assert.equal((await app.request({action:'edit',orderId,expectedRevision:0,items:[{sku:'NTW4519JW',quantity:99}]})).status,422);
+ assert.equal(app.syncRequests.length,0);
+ const cancelled=ownedOrder();cancelled.totals.order_status='cancelled';
+ assert.equal((await setup({actor:'client',order:cancelled}).request({action:'edit',orderId,expectedRevision:0})).status,409);
+});
+test('a previously accepted change can finish syncing after the deadline without opening a new window',async()=>{
+ const order=ownedOrder();order.created_at=new Date(Date.now()-16*60*1000).toISOString();
+ const accepted={lines:[{sku:'NTW4519JW',quantity:2,unit_cents:40000,total_cents:80000}],note:'Aceptada antes del plazo',
+  totals:{...order.totals,total_cents:89200,order_revision:1,last_change_key:'66666666-6666-4666-8666-666666666666'}};
+ const app=setup({order,actor:'client',syncRecovery:accepted});
+ const result=await app.request({action:'edit',orderId,expectedRevision:0});
+ assert.equal(result.status,200);assert.equal(app.order.lines[0].quantity,2);assert.equal(app.order.created_at,order.created_at);
+ assert.equal(result.body.order.canEdit,false);
 });

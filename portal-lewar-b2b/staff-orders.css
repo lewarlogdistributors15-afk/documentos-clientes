@@ -9,4 +9,25 @@
 .cancelOrderBtn{border:1px solid #d92d20;border-radius:6px;background:#fff;color:#b42318;padding:8px 12px;font-weight:700;white-space:nowrap}
 .cancelOrderBtn:hover{background:#fef3f2}
 .cancelOrderBtn:disabled{opacity:.6;cursor:wait}
+#cartTotals>.discount{display:none!important}
+.orderChangeNotice{padding:14px 16px;margin:12px 0 18px;background:#edf6ff;border:1px solid #c5dbee;border-radius:8px;color:#123b67;font-size:15px;line-height:1.6}
+.orderChangeNotice a,.orderWindowClosed a{color:#075ca9;font-weight:700;white-space:nowrap}
+.editOrderBtn{border:1px solid #0b6fdc;border-radius:6px;background:#edf6ff;color:#075ca9;padding:8px 12px;font-weight:700;margin:3px 6px 3px 0;white-space:nowrap}
+.editOrderBtn:disabled{opacity:.6;cursor:wait}
+.orderWindowClosed{display:block;max-width:190px;font-size:13px;line-height:1.6}
+.orderEditPanel{margin-bottom:20px}
+.orderEditPanel[hidden]{display:none}
+.orderEditPanel h3{font-size:20px;margin:0 0 10px}
+.orderEditPanel input,.orderEditPanel select,.orderEditPanel textarea{min-height:44px;font-size:16px;padding:10px;border:1px solid #adc7df;border-radius:7px;min-width:0}
+.orderEditQuantity{width:90px}
+.orderEditAdd{display:grid;grid-template-columns:1fr 1.5fr auto;gap:12px;align-items:end;margin:18px 0}
+.orderEditAdd label,.orderEditNotes{display:grid;gap:7px;font-size:14px;font-weight:700}
+.orderEditNotes textarea{width:100%;min-height:90px;resize:vertical}
+.orderEditButtons{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+.orderEditTotals{max-width:340px;margin:18px 0 18px auto;font-size:15px}
+.orderEditTotals>div{display:flex;justify-content:space-between;gap:12px;padding:8px 0}
+.orderEditTotals>div:last-child{font-weight:800;border-top:1px solid #d7e1eb}
+#manageOrdersWrap{overflow-x:auto}
+#orderEditClock{font-weight:700;color:#123b67}
+@media(max-width:700px){.orderEditAdd{grid-template-columns:1fr}.orderEditButtons button{flex:1}.orderEditQuantity{width:76px}}
 @media(max-width:700px){.staffOrderFields{grid-template-columns:1fr}.staffOrderBar{padding:15px}}

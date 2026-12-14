@@ -66,35 +66,55 @@ Deno.serve(async req=>{
   if(raw.length>30000)return reply({ok:false,error:"Too large"},413);
   const body=JSON.parse(raw),payload=normalize(body);
   const path="portal_order_pipeline?source_order_id=eq."+payload.source_order_id;
-  const select="&select=source_order_id,source_request_key,customer_id,status,invoice_number,invoiced_at,notes&limit=1";
+  const select="&select=*&limit=1";
   const existing=await database(path+select);
-  if(body.action==="cancel"){
-   const author=body.totals.created_by_staff,canceller=body.totals.cancelled_by_staff;
-   if(!validUuid(canceller?.id)||canceller.username!=="ksola"||author?.id!==canceller.id||author.username!=="ksola"||
-      !Number.isFinite(Date.parse(body.totals.cancelled_at)))return reply({ok:false,error:"Invalid cancellation author"},403);
+  if(["cancel","update","changeStatus"].includes(body.action)){
+   const expected=body.expectedRevision,changeKey=body.changeKey;
+   if(!Number.isSafeInteger(expected)||expected<0||!validUuid(changeKey))return reply({ok:false,error:"Invalid change reference"},400);
    let current=existing?.[0];
-   if(!current){
-    await database("portal_order_pipeline?on_conflict=source_order_id","POST",[{...payload,status:"cancelled"}],"resolution=ignore-duplicates,return=minimal");
-    current=(await database(path+select))?.[0];
-   }
-   if(!current||current.customer_id!==payload.customer_id||current.source_request_key!==payload.source_request_key)
+   if(current&&(current.customer_id!==payload.customer_id||current.source_request_key!==payload.source_request_key))
     return reply({ok:false,error:"Order identity mismatch"},409);
-   if(current.status==="cancelled")return reply({ok:true,cancelled:true,alreadyCancelled:true,status:"cancelled"});
-   if(current.status!=="pending_invoice"||current.invoice_number||current.invoiced_at)
-    return reply({ok:false,error:"Invoiced orders cannot be cancelled"},409);
-   const rows=await database(path+"&status=eq.pending_invoice&invoice_number=is.null&invoiced_at=is.null","PATCH",{
-    status:"cancelled",notes:(current.notes||"")+"\nCancelada por Karla Sola el "+new Date(body.totals.cancelled_at).toISOString()
-   },"return=representation");
-   if(!rows?.length){
-    const latest=(await database(path+select))?.[0];
-    if(latest?.status!=="cancelled")return reply({ok:false,error:"Order changed while cancelling"},409);
+   const answer=(row,replayed=false)=>reply({ok:true,saved:true,cancelled:row.status==="cancelled",alreadyUpdated:replayed,
+    status:row.status,order:{lines:row.line_items,totals:row.source_totals,note:row.notes||""}});
+   const replay=row=>row?.source_revision===expected+1&&row.source_change_key===changeKey&&row.source_totals;
+   if(replay(current))return answer(current,true);
+   const age=Date.now()-Date.parse(payload.source_created_at);
+   if(body.action==="changeStatus"||age<0||age>=15*60*1000)
+    return reply({ok:false,error:"Edit window expired. Call 787-690-9715."},410);
+   if(current&&(current.status!=="pending_invoice"||current.invoice_number||current.invoiced_at||current.source_revision!==expected))
+    return reply({ok:false,error:"Order changed or invoiced"},409);
+   if(!current&&expected!==0)return reply({ok:false,error:"Missing previous order revision"},409);
+   if(body.action==="cancel"){
+    const author=body.totals.created_by_staff,canceller=body.totals.cancelled_by_staff;
+    if(!validUuid(canceller?.id)||canceller.username!=="ksola"||author?.id!==canceller.id||author.username!=="ksola"||
+       !Number.isFinite(Date.parse(body.totals.cancelled_at)))return reply({ok:false,error:"Invalid cancellation author"},403);
+   }else{
+    const editor=body.totals.last_edited_by,author=body.totals.created_by_staff;
+    if(!validUuid(editor?.id)||!(editor.type==="client"&&editor.id===body.customerId||
+      editor.type==="staff"&&editor.username==="ksola"&&author?.id===editor.id&&author.username==="ksola"))
+     return reply({ok:false,error:"Invalid edit author"},403);
    }
-   return reply({ok:true,cancelled:true,status:"cancelled"});
+   if(body.totals.order_revision!==expected+1||body.totals.last_change_key!==changeKey)
+    return reply({ok:false,error:"Revision mismatch"},409);
+   const patch={...payload,status:body.action==="cancel"?"cancelled":"pending_invoice",
+    source_revision:expected+1,source_change_key:changeKey,source_totals:body.totals};
+   if(!current){
+    await database("portal_order_pipeline?on_conflict=source_order_id","POST",[patch],"resolution=ignore-duplicates,return=minimal");
+    current=(await database(path+select))?.[0];
+    if(replay(current))return answer(current);
+    return reply({ok:false,error:"Order changed while saving"},409);
+   }
+   const rows=await database(path+"&status=eq.pending_invoice&invoice_number=is.null&invoiced_at=is.null&source_revision=eq."+expected,
+    "PATCH",patch,"return=representation");
+   if(rows?.[0])return answer(rows[0]);
+   const latest=(await database(path+select))?.[0];
+   if(replay(latest))return answer(latest,true);
+   return reply({ok:false,error:"Order changed while saving"},409);
   }
   if(existing?.[0]){
    return reply({ok:true,alreadyPresent:true,status:existing[0].status,invoiceNumber:existing[0].invoice_number||null});
   }
-  await database("portal_order_pipeline?on_conflict=source_order_id","POST",[payload],"resolution=ignore-duplicates,return=minimal");
+  await database("portal_order_pipeline?on_conflict=source_order_id","POST",[{...payload,source_revision:0,source_totals:body.totals}],"resolution=ignore-duplicates,return=minimal");
   return reply({ok:true,saved:true,status:"pending_invoice"});
  }catch(e){
   console.error("portal-order-aging-sync:",String(e?.message||e).slice(0,200));
