@@ -1,5 +1,6 @@
 (function () {
   'use strict';
+  if(window.LewarStaffOrders)return;
   const bar=document.createElement('div');
   bar.className='staffOrderBar';bar.hidden=true;
   bar.innerHTML='<h2>Crear orden para un cliente</h2><p id="staffOrderAuthor"></p><div class="staffOrderFields"><label>Buscar cliente<input id="staffOrderSearch" type="search" placeholder="Nombre o código de cliente" autocomplete="off"></label><label>Cliente de la orden<select id="staffOrderCustomer"><option value="">Selecciona un cliente</option></select></label></div><p id="staffOrderSelected" class="staffOrderSelected" role="status" aria-live="polite"></p>';
@@ -7,11 +8,22 @@
   main.insertBefore(bar,document.getElementById('view-home'));
   const catalog=document.getElementById('view-catalog');
   const startOrder=document.createElement('button');
+  startOrder.id='staffCatalogOrderStart';
   startOrder.type='button';startOrder.className='staffCatalogOrderButton';startOrder.hidden=true;
-  startOrder.textContent='Crear orden para cliente';
+  startOrder.textContent='Crear orden a cliente';
   startOrder.setAttribute('aria-controls','staffOrderFields');
+  startOrder.setAttribute('aria-expanded','false');
   bar.querySelector('.staffOrderFields').id='staffOrderFields';
-  bar.insertBefore(startOrder,bar.querySelector('h2'));
+  const catalogStatus=document.createElement('p');
+  catalogStatus.id='staffCatalogOrderStatus';catalogStatus.hidden=true;
+  catalogStatus.setAttribute('role','status');catalogStatus.setAttribute('aria-live','polite');
+  const retryContext=document.createElement('button');
+  retryContext.id='staffCatalogOrderRetry';retryContext.type='button';retryContext.className='secondary';
+  retryContext.textContent='Reintentar opciones de orden';retryContext.hidden=true;
+  const catalogHeader=catalog.querySelector('.catalogHeader');
+  catalog.insertBefore(startOrder,catalogHeader?catalogHeader.nextSibling:catalog.firstChild);
+  catalog.insertBefore(catalogStatus,startOrder.nextSibling);
+  catalog.insertBefore(retryContext,catalogStatus.nextSibling);
   const officeNotice='Tienes 15 minutos desde el envío de la orden para hacer cambios. Luego, llama a la oficina al <a href="tel:+17876909715">787-690-9715</a>.';
   const manageSection=document.createElement('section');manageSection.id='view-manageOrders';manageSection.className='hidden';
   manageSection.innerHTML='<div class="sectionHead"><h2>Gestionar órdenes</h2><button type="button" class="secondary" onclick="refreshServerOrders()">Actualizar</button></div><p class="orderChangeNotice">'+officeNotice+'</p><div id="orderEditPanel" class="panel orderEditPanel" hidden><h3 id="orderEditTitle"></h3><p id="orderEditClock" role="status" aria-live="polite"></p><div id="orderEditRows"></div><div class="orderEditAdd"><label>Buscar modelo<input id="orderEditSearch" type="search" placeholder="Modelo o descripción"></label><label>Modelo<select id="orderEditModel"></select></label><button id="orderEditAdd" type="button" class="secondary">Añadir modelo</button></div><label class="orderEditNotes">Notas de la orden<textarea id="orderEditNote" maxlength="800"></textarea></label><div id="orderEditTotals" class="orderEditTotals"></div><p class="lead">Al guardar se validarán precios y existencias y se enviará la versión actualizada a Lewar.</p><div class="orderEditButtons"><button type="button" id="orderEditClose" class="secondary">Cerrar edición</button><button type="button" id="orderEditSave" class="primary">Guardar cambios</button></div><p id="orderEditStatus" role="status" aria-live="polite"></p></div><div id="manageOrdersWrap" class="panel"></div>';
@@ -27,9 +39,14 @@
   document.getElementById('view-orders')?.insertBefore(notice,document.getElementById('view-orders').firstChild);
   const select=document.getElementById('staffOrderCustomer');
   const search=document.getElementById('staffOrderSearch');
-  startOrder.addEventListener('click',()=>{if(context?.canCreateForCustomers&&!busy)search.focus();});
+  startOrder.addEventListener('click',()=>{
+    if(!context?.canCreateForCustomers||busy)return;
+    selectorOpen=true;update();search.focus();
+  });
+  retryContext.addEventListener('click',()=>{ensure().catch(()=>{});});
   const message=document.getElementById('staffOrderSelected');
   let context=null,selected=null,contextToken='',loading=null,busy=false,revision=0,historyVersion=0,editing=null,serverOffset=0;
+  let selectorOpen=false,contextError='';
   const node=id=>document.getElementById(id);
   function closeEditor(){editing=null;node('orderEditPanel').hidden=true;node('orderEditStatus').textContent='';}
 
@@ -43,9 +60,23 @@
     updateCartBubble();renderCart();
   }
   function update(){
-    bar.hidden=!context?.canCreateForCustomers;
-    startOrder.hidden=bar.hidden||bar.parentElement!==catalog;
+    const mayCreate=context?.canCreateForCustomers===true;
+    const inCatalog=!catalog.classList.contains('hidden');
+    const destination=inCatalog?catalog:main;
+    if(bar.parentElement!==destination){
+      destination.insertBefore(bar,inCatalog?retryContext.nextSibling:document.getElementById('view-home'));
+    }
+    bar.hidden=!mayCreate||(inCatalog&&!selectorOpen);
+    startOrder.hidden=!mayCreate;
+    startOrder.setAttribute('aria-expanded',String(mayCreate&&inCatalog&&selectorOpen));
     startOrder.disabled=busy;
+    catalogStatus.hidden=currentKey!=='connected'||(!mayCreate&&!loading&&!contextError);
+    retryContext.hidden=currentKey!=='connected'||!contextError;
+    retryContext.disabled=!!loading;
+    catalogStatus.textContent=contextError?'No se pudieron cargar las opciones de orden. '+contextError:
+      loading&&!context?'Cargando opciones de orden…':
+      selected?'Orden para: '+selected.name+(selected.clientCode?' · '+selected.clientCode:'')+'. Añade productos del catálogo y revisa el carrito.':
+      'Pulsa el botón, selecciona el cliente y añade productos de este catálogo.';
     select.disabled=busy;search.disabled=busy;
     if(!bar.hidden){
       document.getElementById('staffOrderAuthor').textContent='Preparada por: '+context.staff.name+'. Selecciona el cliente antes de añadir productos.';
@@ -70,6 +101,7 @@
   }
   function reset(){
     revision++;context=null;selected=null;contextToken='';loading=null;busy=false;
+    selectorOpen=false;contextError='';
     search.value='';select.replaceChildren();bar.hidden=true;
     closeEditor();historyVersion++;orders=[];cart={};updateCartBubble();renderOrders();renderCart();update();
   }
@@ -77,13 +109,18 @@
     const token=lewarOrderSession().sessionToken;
     if(context&&contextToken===token)return context;
     if(loading&&contextToken===token)return loading;
+    if(contextToken!==token){context=null;selected=null;selectorOpen=false;}
     contextToken=token;const version=++revision;
+    contextError='';
     const request=lewarOrderApi('orderContext').then(value=>{
       if(version!==revision||token!==lewarOrderSession().sessionToken)throw Error('La sesión cambió. Vuelve a seleccionar el cliente.');
       context=value;selected=null;options();loadCart();update();return context;
+    }).catch(error=>{
+      if(version===revision&&token===lewarOrderSession().sessionToken){contextError=error.message||'Vuelve a intentarlo.';update();}
+      throw error;
     });
-    loading=request;
-    try{return await request;}finally{if(loading===request)loading=null;}
+    loading=request;update();
+    try{return await request;}finally{if(loading===request){loading=null;update();}}
   }
   async function fields(action){
     if(!['create','list','pdf','cancel','detail','edit'].includes(action))return {};
@@ -96,6 +133,7 @@
   select.addEventListener('change',()=>{
     if(busy){select.value=selected?.id||'';return;}
     saveCart();selected=context.customers.find(c=>c.id===select.value)||null;
+    selectorOpen=!selected;
     closeEditor();loadCart();orders=[];historyVersion++;renderOrders();
     for(const id of ['orderNotes','customerConfirmationEmail']){const node=document.getElementById(id);if(node)node.value='';}
     const consent=document.getElementById('customerEmailConsent');if(consent)consent.checked=false;
@@ -116,11 +154,8 @@
   window.showView=function(view,button){
     if(view==='manageOrders'&&!(context?.actorType==='client'||context?.canCancelOwnOrders===true))return;
     originalView(view,button);
-    const destination=view==='catalog'&&catalog?catalog:main;
-    if(bar.parentElement!==destination){
-      destination.insertBefore(bar,destination===main?document.getElementById('view-home'):destination.firstChild);
-    }
     update();
+    if(view==='catalog'&&currentKey==='connected')ensure().catch(()=>{});
     if(view==='manageOrders'){window.renderOrders();window.refreshServerOrders();}
   };
   // The custom-domain HTML loads this shared flow too.
@@ -332,4 +367,7 @@
       lewarOrderSending=false;busy=false;if(button)button.textContent='Enviar orden a Lewar';update();
     }
   };
+  // A saved session can enter the portal before this shared script finishes loading.
+  if(currentKey==='connected')ensure().catch(()=>{});
 })();
+

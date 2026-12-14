@@ -39,10 +39,13 @@ async function orderingStaff(bootstrap){
  if(bootstrap?.actor?.type!=="staff"||!bootstrap.actor.id)return null;
  const rows=await api(query("portal_staff_users",{id:"eq."+bootstrap.actor.id,select:"id,username,display_name,role,active,can_create_orders",limit:"1"}));
  const staff=rows?.[0];
+ if(!staff?.active||staff.can_create_orders!==true)return null;
  const allowedRoles={ksola:"admin",ldonate:"seller"};
- if(!staff?.active||staff.can_create_orders!==true||
-    !Object.hasOwn(allowedRoles,staff.username)||allowedRoles[staff.username]!==staff.role)return null;
- return staff;
+ if(Object.hasOwn(allowedRoles,staff.username)&&allowedRoles[staff.username]===staff.role)return staff;
+ // Only the existing portal owner may use the master account to prepare customer orders.
+ // Ownership is checked against the server record on every request, never a browser role.
+ const owned=await api(query("lewar_b2b_owner",{staff_id:"eq."+staff.id,select:"staff_id",limit:"1"}));
+ return Array.isArray(owned)&&owned.some(row=>row.staff_id===staff.id)?staff:null;
 }
 function orderCustomers(bootstrap){
  return (Array.isArray(bootstrap?.customers)?bootstrap.customers:[]).filter(c=>
@@ -579,6 +582,7 @@ Deno.serve(async req=>{
   return err("No se pudo completar la operacion. Vuelve a intentarlo con la misma solicitud.",503,origin);
  }
 });
+
 
 
 

@@ -14,10 +14,10 @@
   const staffOrdersReady=new Promise(resolve=>{
     if(window.LewarStaffOrders||!document.currentScript?.src){resolve();return;}
     const script=document.createElement('script');
-    script.src=new window.URL('./staff-orders.js?v=20261214-order-buttons-1',document.currentScript.src).href;
+    script.src=new window.URL('./staff-orders.js?v=20261214-catalog-order-2',document.currentScript.src).href;
     script.onload=script.onerror=()=>resolve();
     const style=document.createElement('link');style.rel='stylesheet';
-    style.href=new window.URL('./staff-orders.css?v=20261214-order-buttons-1',document.currentScript.src).href;
+    style.href=new window.URL('./staff-orders.css?v=20261214-catalog-order-2',document.currentScript.src).href;
     document.head.appendChild(style);document.head.appendChild(script);
   });
   const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF6bm9ha2l4amtsc3h1d3V5c2h3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA3OTgxNjIsImV4cCI6MjEwNjM3NDE2Mn0.yFIUmArDTliai9JhLtVtxGdGU5Y6U6bVZGYzJEFHe14';
@@ -169,7 +169,13 @@
   el('accountPin').addEventListener('keydown',e=>{if(e.key==='Enter')login()});el('portalPin').addEventListener('keydown',e=>{if(e.key==='Enter')login('portalPin')});
   function refreshVisible(){if(visible())refresh();refreshStock();}
   window.addEventListener('focus',refreshVisible);document.addEventListener('visibilitychange',refreshVisible);setInterval(refreshVisible,60000);
-  if(token){window.enterAccountPortal('Mi cuenta');refresh();refreshStock();}
+  if(token){
+    const restoredToken=token;
+    window.enterAccountPortal('Mi cuenta');refresh();refreshStock();
+    staffOrdersReady.then(async()=>{
+      if(token===restoredToken){try{await window.LewarStaffOrders?.ensure();}catch{}}
+    });
+  }
   window.addEventListener('pagehide',()=>{data=null;clearFigures();window.setPortalStock?.(null)});window.addEventListener('pageshow',refreshVisible);
 
   let maintenanceState=null,maintenancePanel=null,maintenanceLocked=false,maintenanceStaffForm=false,maintenanceChecking=false,maintenanceTimer=null;
@@ -420,3 +426,4 @@
   window.addEventListener('pagehide',()=>audio.pause());
   updateUi();tryAutoStart();
 })();
+

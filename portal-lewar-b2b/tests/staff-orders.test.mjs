@@ -5,31 +5,123 @@ import vm from 'node:vm';
 
 const source=await readFile(new URL('../staff-orders.js',import.meta.url),'utf8');
 const staffContext={ok:true,actorType:'staff',canCreateForCustomers:true,canCancelOwnOrders:true,staff:{id:'staff-one',name:'Karla Solá'},customers:[{id:'one',name:'Cliente Uno',clientCode:'01'},{id:'two',name:'Cliente Dos',clientCode:'02'}]};
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+
+// Keep actual ancestry and hidden states: a button inside a hidden selector is not visible.
+function mockDocument(initialView='home',mobile=false){
+  const nodes=new Map();
+  let document;
+  function matches(node,selector){
+    const parts=selector.trim().replace(/\s*>\s*/g,' > ').split(/\s+/);
+    const simple=(candidate,part)=>{
+      if(!candidate)return false;
+      const tag=part.match(/^[a-z][\w-]*/i)?.[0];
+      if(tag&&candidate.tagName!==tag.toUpperCase())return false;
+      if([...part.matchAll(/#([\w-]+)/g)].some(([,id])=>candidate.id!==id))return false;
+      if([...part.matchAll(/\.([\w-]+)/g)].some(([,name])=>!candidate.classList.contains(name)))return false;
+      return [...part.matchAll(/\[([\w-]+)(?:=["']?([^"'\]]+)["']?)?\]/g)]
+        .every(([,name,value])=>value===undefined?candidate.hasAttribute(name):candidate.getAttribute(name)===value);
+    };
+    let current=node,index=parts.length-1;
+    if(!simple(current,parts[index--]))return false;
+    while(index>=0){
+      if(parts[index]==='>'){current=current.parentElement;index--;if(!simple(current,parts[index--]))return false;}
+      else{current=current.parentElement;while(current&&!simple(current,parts[index]))current=current.parentElement;if(!current)return false;index--;}
+    }
+    return true;
+  }
+  function element(tag='div'){
+    let id='',classes=new Set(),html='',text='';
+    const attributes=new Map();
+    const node={tagName:tag.toUpperCase(),value:'',hidden:false,disabled:false,checked:false,style:{},dataset:{},children:[],parentElement:null,events:{},
+      get id(){return id},set id(value){if(nodes.get(id)===this)nodes.delete(id);id=String(value);if(id)nodes.set(id,this)},
+      get className(){return [...classes].join(' ')},set className(value){classes=new Set(String(value).split(/\s+/).filter(Boolean))},
+      classList:{contains:name=>classes.has(name),add:(...names)=>names.forEach(name=>classes.add(name)),remove:(...names)=>names.forEach(name=>classes.delete(name)),
+        toggle(name,force){const enabled=force===undefined?!classes.has(name):force;enabled?classes.add(name):classes.delete(name);return enabled}},
+      get firstChild(){return this.children[0]||null},
+      get nextSibling(){const siblings=this.parentElement?.children||[];return siblings[siblings.indexOf(this)+1]||null},
+      get isConnected(){return this===document.body||!!this.parentElement?.isConnected},
+      get textContent(){return text+this.children.map(child=>child.textContent).join('')},
+      set textContent(value){this.replaceChildren();text=String(value)},
+      get innerHTML(){return html},
+      set innerHTML(value){
+        this.replaceChildren();html=String(value);const stack=[this];
+        for(const token of html.match(/<[^>]+>|[^<]+/g)||[]){
+          if(token.startsWith('</')){if(stack.length>1)stack.pop();continue;}
+          if(!token.startsWith('<')){stack.at(-1).appendText(token);continue;}
+          const parsed=token.match(/^<([\w-]+)\b([^>]*)>/);if(!parsed)continue;
+          const child=element(parsed[1]);
+          for(const [,name,,quoted,bare] of parsed[2].matchAll(/([\w:-]+)(?:\s*=\s*(["'])(.*?)\2|\s*=\s*([^\s>]+))?/g))child.setAttribute(name,quoted??bare??'');
+          stack.at(-1).appendChild(child);
+          if(!/^(?:input|img|br|hr|meta|link)$/i.test(parsed[1])&&!token.endsWith('/>'))stack.push(child);
+        }
+      },
+      appendText(value){text+=value},
+      appendChild(child){return this.insertBefore(child,null)},
+      insertBefore(child,reference){
+        assert.ok(reference===null||reference===undefined||reference.parentElement===this,'insertBefore reference belongs to its parent');
+        if(child===reference)return child;
+        child.remove();child.parentElement=this;
+        const index=reference?this.children.indexOf(reference):this.children.length;this.children.splice(index,0,child);return child;
+      },
+      replaceChildren(...children){for(const child of this.children)child.parentElement=null;this.children=[];html='';text='';if(this.tagName==='SELECT')this.value='';for(const child of children)this.appendChild(child)},
+      remove(){if(this.parentElement){const siblings=this.parentElement.children;siblings.splice(siblings.indexOf(this),1);this.parentElement=null}},
+      insertAdjacentElement(position,child){assert.equal(position,'afterend');return this.parentElement.insertBefore(child,this.nextSibling)},
+      setAttribute(name,value){attributes.set(name,String(value));if(name==='id'||name==='value'||name==='type')this[name]=String(value);
+        else if(name==='class')this.className=value;else if(name==='hidden'||name==='disabled'||name==='checked')this[name]=true;
+        else if(name.startsWith('data-'))this.dataset[name.slice(5).replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase())]=String(value)},
+      getAttribute(name){if(name==='id')return id||null;if(name==='class')return this.className||null;
+        if(name.startsWith('data-'))return this.dataset[name.slice(5).replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase())]??null;
+        return attributes.get(name)??null},
+      hasAttribute(name){return this.getAttribute(name)!==null},
+      querySelectorAll(selector){const result=[];const visit=parent=>{for(const child of parent.children){if(selector.split(',').some(part=>matches(child,part)))result.push(child);visit(child)}};visit(this);return result},
+      querySelector(selector){return this.querySelectorAll(selector)[0]||null},
+      contains(child){return child===this||this.children.some(current=>current.contains(child))},
+      addEventListener(name,listener){const previous=this.events[name];this.events[name]=event=>{previous?.(event);return listener(event)}},
+      click(){if(!this.disabled)return this.events.click?.({target:this,currentTarget:this,preventDefault(){}})??this.onclick?.()},
+      focus(){if(visible(this)&&!this.disabled)document.activeElement=this},scrollIntoView(){}
+    };
+    return node;
+  }
+  const visible=node=>!!node?.isConnected&&!node.hidden&&!node.classList.contains('hidden')&&node.style.display!=='none'&&
+    (!node.parentElement||visible(node.parentElement));
+  document={createElement:element,getElementById:id=>nodes.get(id)?.isConnected?nodes.get(id):null,
+    querySelector:selector=>document.body.querySelector(selector),querySelectorAll:selector=>document.body.querySelectorAll(selector),activeElement:null};
+  document.body=element('body');
+  document.body.innerHTML='<aside class="sidebar"><button class="nav" data-view="orders">Mis órdenes</button></aside><div class="mobileAccountLink"><div></div></div><main class="content"><section id="view-home"></section><section id="view-catalog"><div class="catalogHeader">Catálogo</div><div id="catalogGrid"></div></section><section id="view-cart"><div id="cartTotals"></div><textarea id="orderNotes"></textarea><input id="customerConfirmationEmail"><input id="customerEmailConsent"><button id="sendOrderButton"></button></section><section id="view-orders"><div id="ordersWrap"></div><p id="ordersStatus"></p></section></main>';
+  document.querySelector('.sidebar').hidden=mobile;
+  document.querySelector('.mobileAccountLink').hidden=!mobile;
+  const showView=view=>{for(const section of document.querySelector('main.content').children){if(section.id.startsWith('view-'))section.classList.toggle('hidden',section.id!=='view-'+view)}};
+  showView(initialView);
+  return {document,nodes,visible,showView};
+}
+
 function setup(reply=()=>Promise.resolve(structuredClone(staffContext)),options={}){
-  const nodes=new Map(),storage=new Map(),alerts=[],requests=[],confirmations=[],cancellations=[];
-  const element=()=>({value:'',textContent:'',hidden:false,disabled:false,checked:false,style:{},dataset:{},children:[],events:{},appendChild(node){this.children.push(node)},replaceChildren(...children){this.children=children;this.value=''},insertBefore(){},setAttribute(){},querySelectorAll(){return[]},addEventListener(name,fn){this.events[name]=fn}});
-  const document={createElement:element,getElementById(id){if(!nodes.has(id))nodes.set(id,element());return nodes.get(id)},querySelector:element};
+  const {document,nodes,visible,showView}=mockDocument(options.view,options.mobile);
+  const storage=new Map(),alerts=[],requests=[],confirmations=[],cancellations=[],navigations=[],contextRequests=[];
+  let sessionToken='test-token';
   const context=vm.createContext({document,localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
-    cart:{},orders:[],ALL_PRODUCTS:[{sku:'NTW4519JW'},{sku:'WEDTEST'}],currentKey:'connected',lewarOrderSending:false,
-    lewarOrderSession:()=>({sessionToken:'test-token'}),lewarOrderApi:async(action,payload)=>{
+    cart:{},orders:[],ALL_PRODUCTS:[{sku:'NTW4519JW'},{sku:'WEDTEST'}],currentKey:options.currentKey??'connected',lewarOrderSending:false,
+    lewarOrderSession:()=>({sessionToken}),lewarOrderApi:async(action,payload)=>{
       if(action==='list')return options.list?options.list():{orders:[]};
       if(action==='cancel'){cancellations.push(payload);return options.cancel?options.cancel(payload):{cancelled:true};}
       if(action==='detail')return options.detail(payload);
       if(action==='edit'){requests.push(payload);return options.edit(payload);}
       if(action==='create'){requests.push(payload);return {saved:true,id:'saved-order',reference:'LG-TEST',totalCents:44600,emailStatus:'sent',agingSyncStatus:'synced'};}
-      return reply(action);
+      contextRequests.push(action);return reply(action);
     },addQuantity:()=>true,
     sessionStorage:{getItem:key=>storage.get('session:'+key)||null,setItem:(key,value)=>storage.set('session:'+key,value),removeItem:key=>storage.delete('session:'+key)},
     crypto:{randomUUID:()=> '55555555-5555-4555-8555-555555555555'},CLIENTS:{connected:{name:'Personal Lewar'}},
     calculateOrderTotals:()=>({subtotal:400,discount:0,ivu:46,total:446}),money:amount=>'$'+amount,unitPriceFor:()=>400,
     esc:value=>String(value),statusClass:status=>status==='Cancelada'?'cancelled':'ok',
-    confirm:message=>{confirmations.push(message);return true;},showView(){},
+    confirm:message=>{confirmations.push(message);return true;},showView(view){navigations.push(view);showView(view)},
     updateCartBubble(){},renderCart(){},renderOrders(){},refreshServerOrders(){},alert:message=>alerts.push(message)});
   context.window=context;
   vm.runInContext(source,context);
   context.saveCart=()=>context.localStorage.setItem(context.window.LewarStaffOrders.cartKey(),JSON.stringify(context.cart));
   const choose=id=>{nodes.get('staffOrderCustomer').value=id;nodes.get('staffOrderCustomer').events.change()};
-  return {context,api:context.window.LewarStaffOrders,nodes,storage,alerts,requests,confirmations,cancellations,choose};
+  return {context,api:context.window.LewarStaffOrders,document,nodes,visible,storage,alerts,requests,confirmations,cancellations,choose,navigations,contextRequests,
+    setSessionToken(value){sessionToken=value}};
 }
 test('staff must select a client before adding or sending products',async()=>{
   const app=setup();await app.api.ensure();
@@ -41,18 +133,22 @@ test('staff must select a client before adding or sending products',async()=>{
   assert.equal(app.nodes.get('sendOrderButton').disabled,false);
   assert.equal(app.api.canAdd(),true);
 });
-test('changing customers keeps separate carts and clears notes and email',async()=>{
-  const app=setup();await app.api.ensure();app.choose('one');
+test('changing customers inside the catalog keeps separate carts and clears notes and email',async()=>{
+  const app=setup(undefined,{view:'catalog'});await app.api.ensure();
+  const changeCustomer=id=>{app.nodes.get('staffCatalogOrderStart').click();assert.equal(app.visible(app.nodes.get('staffOrderCustomer')),true);app.choose(id)};
+  changeCustomer('one');
   app.context.cart={NTW4519JW:3};app.context.saveCart();
   app.nodes.get('orderNotes').value='Nota del primer cliente';
   app.nodes.get('customerConfirmationEmail').value='uno@example.test';
-  app.choose('two');
+  changeCustomer('two');
   assert.equal(Object.keys(app.context.cart).length,0);
   assert.equal(app.nodes.get('orderNotes').value,'');
   assert.equal(app.nodes.get('customerConfirmationEmail').value,'');
-  app.context.cart={NTW4519JW:6};app.context.saveCart();app.choose('one');
+  app.context.cart={NTW4519JW:6};app.context.saveCart();changeCustomer('one');
   assert.equal(app.context.cart.NTW4519JW,3);
-  app.choose('two');assert.equal(app.context.cart.NTW4519JW,6);
+  changeCustomer('two');assert.equal(app.context.cart.NTW4519JW,6);
+  assert.equal(app.visible(app.nodes.get('view-catalog')),true);
+  assert.deepEqual(app.navigations,[]);
 });
 test('the customer cannot change while an order is being sent',async()=>{
   const app=setup();await app.api.ensure();app.choose('one');app.api.setBusy(true);app.choose('two');
@@ -66,6 +162,8 @@ test('ordinary clients keep their own cart and do not see staff selection',async
   assert.equal(app.api.cartKey(),'lewarCart');assert.equal(app.context.cart.NTW4519JW,2);
   assert.equal(Object.keys(await app.api.fields('create')).length,0);
   assert.equal(app.nodes.get('sendOrderButton').disabled,false);
+  assert.equal(app.nodes.get('staffCatalogOrderStart').hidden,true);
+  assert.equal(app.visible(app.nodes.get('staffOrderCustomer')),false);
 });
 test('logout discards delayed authorization responses',async()=>{
   let resolve;const deferred=new Promise(done=>{resolve=done});const app=setup(()=>deferred);
@@ -73,6 +171,8 @@ test('logout discards delayed authorization responses',async()=>{
   await assert.rejects(loading,/sesión cambió/);
   assert.equal(app.nodes.get('sendOrderButton').disabled,true);
   assert.equal(app.api.customerName(),'');
+  assert.equal(app.nodes.get('staffCatalogOrderStart').hidden,true);
+  assert.equal(app.nodes.get('staffCatalogOrderRetry').hidden,true);
 });
 test('searching the list preserves the current customer',async()=>{
   const app=setup();await app.api.ensure();app.choose('one');
@@ -159,3 +259,77 @@ test('changing the staff customer closes the previous order editor',async()=>{
  await app.api.ensure();app.choose('one');await app.context.refreshServerOrders();await app.api.edit('own-order');
  app.choose('two');assert.equal(app.nodes.get('orderEditPanel').hidden,true);
 });
+
+for(const mobile of [false,true]){
+ test('a restored session exposes an independent catalog action and selects inline, mobile navigation: '+mobile,async()=>{
+  const app=setup(undefined,{view:'catalog',mobile});
+  await flush();
+  const catalog=app.nodes.get('view-catalog'),button=app.nodes.get('staffCatalogOrderStart');
+  const fields=app.nodes.get('staffOrderFields'),search=app.nodes.get('staffOrderSearch');
+  assert.equal(app.contextRequests.length,1,'Loading the module initializes the existing session');
+  assert.equal(button.parentElement,catalog,'The action is independent of the collapsible selector');
+  assert.equal(app.visible(button),true);
+  assert.equal(app.visible(fields),false);
+  assert.equal(button.getAttribute('aria-expanded'),'false');
+  assert.equal(app.api.canAdd(),false,'Selecting a client is still required');
+  button.click();
+  assert.equal(app.visible(fields),true);
+  assert.equal(catalog.contains(fields),true);
+  assert.equal(app.document.activeElement,search);
+  assert.equal(button.getAttribute('aria-expanded'),'true');
+  assert.deepEqual(app.nodes.get('staffOrderCustomer').children.map(option=>option.value),['','one','two']);
+  app.choose('two');await flush();
+  assert.equal(app.visible(catalog),true);
+  assert.equal(app.visible(button),true);
+  assert.equal(app.visible(fields),false);
+  assert.match(app.nodes.get('staffCatalogOrderStatus').textContent,/Cliente Dos/);
+  assert.equal((await app.api.fields('create')).customerId,'two');
+  assert.equal(app.api.canAdd(),true);
+  assert.deepEqual(app.navigations,[],'Opening and selecting must not navigate away from the catalog');
+  assert.equal(app.requests.length,0,'Selecting a client must not submit an order');
+ });
+}
+
+test('entering the catalog initializes staff options when the module loaded before login',async()=>{
+ const app=setup(undefined,{currentKey:'guest'});
+ await flush();assert.equal(app.contextRequests.length,0);
+ app.context.currentKey='connected';app.context.showView('catalog');await flush();
+ assert.equal(app.contextRequests.length,1);
+ assert.equal(app.visible(app.nodes.get('staffCatalogOrderStart')),true);
+ app.nodes.get('staffCatalogOrderStart').click();
+ assert.equal(app.document.activeElement,app.nodes.get('staffOrderSearch'));
+ assert.deepEqual(app.navigations,['catalog']);
+});
+
+test('a failed catalog authorization request shows an inline retry and recovers without navigation',async()=>{
+ let attempts=0;
+ const app=setup(async()=>{if(++attempts===1)throw Error('Conexión interrumpida');return structuredClone(staffContext)},{view:'catalog'});
+ await flush();
+ const retry=app.nodes.get('staffCatalogOrderRetry'),button=app.nodes.get('staffCatalogOrderStart');
+ assert.equal(app.visible(retry),true);
+ assert.equal(retry.disabled,false);
+ assert.equal(app.visible(button),false);
+ assert.match(app.nodes.get('staffCatalogOrderStatus').textContent,/Conexión interrumpida/);
+ assert.equal(app.api.canAdd(),false);
+ retry.click();await flush();
+ assert.equal(attempts,2);
+ assert.equal(app.visible(retry),false);
+ assert.equal(app.visible(button),true);
+ assert.doesNotMatch(app.nodes.get('staffCatalogOrderStatus').textContent,/Conexión interrumpida/);
+ button.click();assert.equal(app.visible(app.nodes.get('staffOrderCustomer')),true);
+ assert.deepEqual(app.navigations,[]);
+});
+
+test('staff without permission cannot expose or submit the customer order action',async()=>{
+ const app=setup(async()=>({...structuredClone(staffContext),canCreateForCustomers:false,customers:[]}),{view:'catalog'});
+ await flush();
+ const button=app.nodes.get('staffCatalogOrderStart');
+ assert.equal(app.visible(button),false);
+ button.click();
+ assert.equal(app.visible(app.nodes.get('staffOrderCustomer')),false);
+ assert.equal(app.api.canAdd(),false);
+ await assert.rejects(app.api.fields('create'),/no está habilitado/);
+ assert.equal(app.nodes.get('sendOrderButton').disabled,true);
+ assert.deepEqual(app.navigations,[]);
+});
+

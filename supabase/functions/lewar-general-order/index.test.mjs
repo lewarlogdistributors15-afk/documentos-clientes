@@ -10,7 +10,7 @@ const staffId='33333333-3333-4333-8333-333333333333';
 const orderId='44444444-4444-4444-8444-444444444444';
 const auth={sessionToken:'a'.repeat(64),deviceId:'test-device-12345678901234567890'};
 
-function setup({username='ksola',role='admin',enabled=true,active=true,actor='staff',customerActive=true,existing=null,order=null,syncFailure=null,syncRecovery=null}={}){
+function setup({username='ksola',role='admin',enabled=true,active=true,actor='staff',customerActive=true,ownerId=null,bootstrapOk=true,existing=null,order=null,syncFailure=null,syncRecovery=null}={}){
   let handler;
   let stored=structuredClone(order);
   const writes=[],calls=[],syncRequests=[];
@@ -20,8 +20,9 @@ function setup({username='ksola',role='admin',enabled=true,active=true,actor='st
     const body=options.body?JSON.parse(options.body):null;
     calls.push({path,method:options.method||'GET',body,params:uri.searchParams});
     let value;
-    if(path==='rpc/portal_access_bootstrap')value={ok:true,actor:{type:actor,id:actor==='client'?alice:staffId},customers};
-    else if(path==='portal_staff_users')value=[{id:staffId,username,display_name:username==='ksola'?'Karla Solá':'Luis Donate',role,active,can_create_orders:enabled}];
+    if(path==='rpc/portal_access_bootstrap')value=bootstrapOk?{ok:true,actor:{type:actor,id:actor==='client'?alice:staffId},customers}:{ok:false,error:'Session expired'};
+    else if(path==='portal_staff_users')value=[{id:staffId,username,display_name:({ksola:'Karla Solá',ldonate:'Luis Donate',etorres:'Emmanuel Torres'})[username]||username,role,active,can_create_orders:enabled}];
+    else if(path==='lewar_b2b_owner')value=ownerId?[{staff_id:ownerId}]:[];
     else if(path==='portal_client_customers'){
       const id=uri.searchParams.get('id')?.replace('eq.','');
       value=[{id,name:id===alice?'Cliente Uno':'Cliente Dos',client_code:id===alice?'01':'02',active:customerActive}];
@@ -67,6 +68,57 @@ for(const [username,role] of [['ksola','admin'],['ldonate','seller']]){
     assert.equal(app.writes[0].totals.created_by_staff.id,staffId);
   });
 }
+test('the enabled, active portal owner can choose clients and create a correctly attributed order',async()=>{
+  const app=setup({username:'etorres',role:'admin',enabled:true,ownerId:staffId});
+  const context=await app.request({action:'orderContext',isPortalOwner:false});
+  assert.equal(context.status,200);
+  assert.equal(context.body.canCreateForCustomers,true);
+  assert.equal(context.body.canCancelOwnOrders,false);
+  assert.equal(context.body.staff.name,'Emmanuel Torres');
+  assert.equal(context.body.customers.length,2);
+  const result=await app.request({action:'create',customerId:bob,requestKey:'55555555-5555-4555-8555-555555555555',
+    items:[{sku:'NTW4519JW',quantity:3}],customer_name:'Spoofed',created_by_staff:{id:bob,name:'Spoofed'}});
+  assert.equal(result.status,201);
+  assert.equal(result.body.totalCents,133800);
+  assert.equal(app.writes.length,1);
+  assert.equal(app.writes[0].customer_id,bob);
+  assert.equal(app.writes[0].customer_name,'Cliente Dos');
+  assert.equal(app.writes[0].totals.created_by_staff.id,staffId);
+  assert.equal(app.writes[0].totals.created_by_staff.username,'etorres');
+  assert.equal(app.writes[0].totals.created_by_staff.name,'Emmanuel Torres');
+  const checks=app.calls.filter(call=>call.path==='lewar_b2b_owner');
+  assert.equal(checks.length,2);
+  for(const check of checks)assert.equal(check.params.get('staff_id'),'eq.'+staffId);
+});
+for(const options of [{enabled:false,ownerId:staffId},{active:false,ownerId:staffId},
+  {ownerId:null},{ownerId:bob},{role:'owner',ownerId:null}]){
+  test('master-account ordering requires active, enabled, matching server ownership: '+JSON.stringify(options),async()=>{
+    const app=setup({username:'etorres',role:'admin',...options});
+    const context=await app.request({action:'orderContext',isPortalOwner:true,canCreateForCustomers:true,role:'owner'});
+    assert.equal(context.body.canCreateForCustomers,false);
+    assert.deepEqual(context.body.customers,[]);
+    assert.equal((await app.request({action:'create',customerId:alice,isPortalOwner:true})).status,401);
+    assert.equal(app.writes.length,0);
+  });
+}
+test('an expired owner session cannot use a stored owner identity or create orders',async()=>{
+  const app=setup({username:'etorres',role:'admin',ownerId:staffId,bootstrapOk:false});
+  assert.equal((await app.request({action:'orderContext'})).status,401);
+  assert.equal((await app.request({action:'create',customerId:alice})).status,401);
+  assert.equal(app.calls.some(call=>call.path==='portal_staff_users'||call.path==='lewar_b2b_owner'),false);
+  assert.equal(app.writes.length,0);
+});
+test('the owner still must select a client currently authorized by the session',async()=>{
+  const app=setup({username:'etorres',role:'admin',ownerId:staffId});
+  for(const customerId of [undefined,'not-a-uuid',staffId]){
+    assert.equal((await app.request({action:'create',customerId})).status,401);
+  }
+  const inactive=setup({username:'etorres',role:'admin',ownerId:staffId,customerActive:false});
+  assert.equal((await inactive.request({action:'create',customerId:alice})).status,401);
+  assert.equal(app.writes.length,0);
+  assert.equal(inactive.writes.length,0);
+});
+
 for(const options of [{enabled:false},{active:false},{username:'vcruz',role:'billing'},{username:'ldonate',role:'admin'},{username:'rolivencia',role:'admin'}]){
   test('staff access is denied for '+JSON.stringify(options),async()=>{
     const app=setup(options);
@@ -216,3 +268,4 @@ test('a previously accepted change can finish syncing after the deadline without
  assert.equal(result.status,200);assert.equal(app.order.lines[0].quantity,2);assert.equal(app.order.created_at,order.created_at);
  assert.equal(result.body.order.canEdit,false);
 });
+
