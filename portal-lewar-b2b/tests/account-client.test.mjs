@@ -19,7 +19,7 @@ function openPortal(href,options={}) {
     toggle(c,on){const yes=on===undefined?!classes.has(c):on;yes?classes.add(c):classes.delete(c);}}};
   nodes.set(id,node);return node;
  }
- const document={cookie:'',hidden:false,addEventListener(){},getElementById:element,
+ const document={cookie:'',hidden:false,addEventListener(){},getElementById:element,querySelector(){return null;},
    createElement(){return {style:{},setAttribute(){},innerHTML:''};},body:{appendChild(node){nodes.set(node.id,node);}}};
  const window={URL,location,addEventListener(){},
   enterAccountPortal(){element('app').classList.remove('hidden');element('loginScreen').classList.add('hidden');},

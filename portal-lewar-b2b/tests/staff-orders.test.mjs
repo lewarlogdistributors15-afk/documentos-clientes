@@ -5,27 +5,29 @@ import vm from 'node:vm';
 
 const source=await readFile(new URL('../staff-orders.js',import.meta.url),'utf8');
 const staffContext={ok:true,actorType:'staff',canCreateForCustomers:true,staff:{id:'staff-one',name:'Karla Solá'},customers:[{id:'one',name:'Cliente Uno',clientCode:'01'},{id:'two',name:'Cliente Dos',clientCode:'02'}]};
-function setup(reply=()=>Promise.resolve(structuredClone(staffContext))){
-  const nodes=new Map(),storage=new Map(),alerts=[],requests=[],confirmations=[];
+function setup(reply=()=>Promise.resolve(structuredClone(staffContext)),options={}){
+  const nodes=new Map(),storage=new Map(),alerts=[],requests=[],confirmations=[],cancellations=[];
   const element=()=>({value:'',textContent:'',hidden:false,disabled:false,checked:false,children:[],events:{},appendChild(node){this.children.push(node)},replaceChildren(...children){this.children=children;this.value=''},insertBefore(){},addEventListener(name,fn){this.events[name]=fn}});
   const document={createElement:element,getElementById(id){if(!nodes.has(id))nodes.set(id,element());return nodes.get(id)},querySelector:element};
   const context=vm.createContext({document,localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
     cart:{},orders:[],ALL_PRODUCTS:[{sku:'NTW4519JW'}],currentKey:'connected',lewarOrderSending:false,
     lewarOrderSession:()=>({sessionToken:'test-token'}),lewarOrderApi:async(action,payload)=>{
-      if(action==='list')return {orders:[]};
+      if(action==='list')return options.list?options.list():{orders:[]};
+      if(action==='cancel'){cancellations.push(payload);return options.cancel?options.cancel(payload):{cancelled:true};}
       if(action==='create'){requests.push(payload);return {saved:true,id:'saved-order',reference:'LG-TEST',totalCents:44600,emailStatus:'sent',agingSyncStatus:'synced'};}
       return reply(action);
     },addQuantity:()=>true,
     sessionStorage:{getItem:key=>storage.get('session:'+key)||null,setItem:(key,value)=>storage.set('session:'+key,value),removeItem:key=>storage.delete('session:'+key)},
     crypto:{randomUUID:()=> '55555555-5555-4555-8555-555555555555'},CLIENTS:{connected:{name:'Personal Lewar'}},
     calculateOrderTotals:()=>({subtotal:400,discount:0,ivu:46,total:446}),money:amount=>'$'+amount,
+    esc:value=>String(value),statusClass:status=>status==='Cancelada'?'cancelled':'ok',
     confirm:message=>{confirmations.push(message);return true;},showView(){},
     updateCartBubble(){},renderCart(){},renderOrders(){},refreshServerOrders(){},alert:message=>alerts.push(message)});
   context.window=context;
   vm.runInContext(source,context);
   context.saveCart=()=>context.localStorage.setItem(context.window.LewarStaffOrders.cartKey(),JSON.stringify(context.cart));
   const choose=id=>{nodes.get('staffOrderCustomer').value=id;nodes.get('staffOrderCustomer').events.change()};
-  return {context,api:context.window.LewarStaffOrders,nodes,storage,alerts,requests,confirmations,choose};
+  return {context,api:context.window.LewarStaffOrders,nodes,storage,alerts,requests,confirmations,cancellations,choose};
 }
 test('staff must select a client before adding or sending products',async()=>{
   const app=setup();await app.api.ensure();
@@ -86,4 +88,24 @@ test('custom-domain shared script submits the selected client and confirms its n
   assert.match(app.confirmations[0],/Cliente: Cliente Dos/);
   assert.equal(Object.keys(app.context.cart).length,0);
   assert.equal(app.nodes.get('staffOrderCustomer').disabled,false);
+});
+
+test('Karla can cancel her own listed order for the selected customer',async()=>{
+ let cancelled=false;
+ const app=setup(undefined,{list:()=>({orders:[{id:'own-order',reference:'LG-OWN',createdAt:'2026-12-08T15:00:00Z',totalCents:44600,status:cancelled?'cancelled':'pending_invoice',canCancel:!cancelled}]}),cancel:async()=>{cancelled=true;return{cancelled:true}}});
+ await app.api.ensure();app.choose('one');await app.context.refreshServerOrders();
+ assert.match(app.nodes.get('ordersWrap').innerHTML,/Cancelar orden/);
+ await app.api.cancel('own-order');
+ assert.equal(app.cancellations[0].customerId,'one');
+ assert.equal(app.cancellations[0].orderId,'own-order');
+ assert.match(app.confirmations[0],/LG-OWN.*Cliente Uno/);
+ assert.match(app.nodes.get('ordersWrap').innerHTML,/Cancelada/);
+ assert.doesNotMatch(app.nodes.get('ordersWrap').innerHTML,/Cancelar orden/);
+ assert.equal(app.nodes.get('staffOrderCustomer').disabled,false);
+});
+test('foreign or already cancelled orders have no cancellation action',async()=>{
+ const app=setup(undefined,{list:()=>({orders:[{id:'other-order',reference:'LG-OTHER',createdAt:'2026-12-08T15:00:00Z',totalCents:44600,status:'pending_invoice',canCancel:false}]})});
+ await app.api.ensure();app.choose('one');await app.context.refreshServerOrders();
+ assert.doesNotMatch(app.nodes.get('ordersWrap').innerHTML,/Cancelar orden/);
+ await app.api.cancel('other-order');assert.equal(app.cancellations.length,0);
 });

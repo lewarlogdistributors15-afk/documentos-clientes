@@ -16,6 +16,10 @@ El acceso de demostración del catálogo no autoriza consultar balances. El cat�
 
 ## Verificación
 
+Karla puede cancelar desde «Mis órdenes» los pedidos creados con su cuenta. El servidor valida su sesión, el cliente y la autoría; Finanzas bloquea la cancelación cuando la orden ya tiene factura. La cancelación conserva el pedido y registra la fecha y la persona responsable, también en el PDF y el listado administrativo. Los totales del carrito muestran subtotal, IVU y total, sin la fila de descuento por volumen.
+
+`node --test supabase/functions/lewar-general-order/index.test.mjs supabase/functions/portal-order-aging-sync/index.test.mjs portal-lewar-b2b/tests/staff-orders.test.mjs portal-lewar-b2b/tests/account-client.test.mjs`
+
 `node --test portal-lewar-b2b/tests/account.test.mjs`
 
 Pruebas de aislamiento, sesiones vencidas, identidad manipulada, fallos de la fuente, separación de sucursales, saldos, pagos y sintaxis. Además se verificó en navegador la ficha de una sola foto y el flujo de consulta con datos ficticios aislados.

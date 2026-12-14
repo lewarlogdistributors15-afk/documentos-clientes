@@ -573,14 +573,14 @@
       const list=Array.isArray(payload.orders)?payload.orders:[];
       const outstanding=list.filter(item=>item.agingSyncStatus!=='synced').length;
       orderStatusLine(list.length+' solicitudes recientes · '+outstanding+
-        ' con sincronización de aging pendiente · Todas requieren factura AR validada.');
+        ' con sincronización de aging pendiente. Las órdenes canceladas se conservan en el historial.');
       ordersList.innerHTML=list.length?
         '<table class="orderTable" style="min-width:850px"><thead><tr>'+
         '<th>Referencia</th><th>Cliente</th><th>Fecha</th><th>Total previsto</th>'+
         '<th>Seguimiento aging</th><th>Notificación</th><th>PDF</th></tr></thead><tbody>'+
         list.map(item=>{
           const date=new Date(item.createdAt).toLocaleDateString('es-PR',{timeZone:'America/Puerto_Rico'});
-          const aging=item.agingSyncStatus==='synced'?'En aging · pendiente de AR':'Pendiente de sincronizar';
+          const aging=item.status==='cancelled'?'Cancelada':item.agingSyncStatus==='synced'?'En aging · pendiente de AR':'Pendiente de sincronizar';
           const email=item.emailStatus==='sent'?'Aviso interno aceptado':'Aviso interno sin confirmar';
           const customer=item.clientEmailStatus==='sent'?' · Copia cliente aceptada':item.clientEmailStatus==='failed'?' · Copia cliente fallida':'';
           return '<tr><td><b>'+safe(item.reference)+'</b></td>'+

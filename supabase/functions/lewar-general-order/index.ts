@@ -77,7 +77,13 @@ async function staffFor(body){
  if(!["admin","catalog"].includes(roles?.[0]?.portal_role)&&!owned?.length)return null;
  return user;
 }
-async function syncAging(order){
+const orderStatus=order=>order?.totals?.order_status==="cancelled"?"cancelled":"pending_invoice";
+function canCancelOrder(order,customer){
+ const staff=customer?.orderingStaff;
+ return staff?.username==="ksola"&&staff.role==="admin"&&
+  order?.totals?.created_by_staff?.id===staff.id&&orderStatus(order)!=="cancelled";
+}
+async function syncAging(order,action="create"){
  const secret=await api("lewar_order_sync_secret?id=eq.true&select=sync_key&limit=1");
  const key=secret?.[0]?.sync_key;
  if(typeof key!=="string"||!/^[a-f0-9]{64}$/.test(key))throw Error("Sync configuration unavailable");
@@ -85,13 +91,16 @@ async function syncAging(order){
   id:order.id,requestKey:order.request_key,customerId:order.customer_id,
   customerCode:order.customer_code||null,customerName:order.customer_name,
   customerEmail:order.customer_email||null,lines:order.lines,totals:order.totals,
-  createdAt:order.created_at,notes:order.note
+  createdAt:order.created_at,notes:order.note,action
  };
  const response=await fetch(AGING_ENDPOINT,{method:"POST",
   headers:{"Content-Type":"application/json","x-lewar-order-sync":key},
   body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(18000)});
  const result=await response.json().catch(()=>null);
- if(!response.ok||!result?.ok)throw Error("Aging sync not accepted");
+ if(!response.ok||!result?.ok){
+  const error=Error(response.status===409?"Esta orden ya fue facturada y no puede cancelarse.":"No se pudo confirmar la cancelacion en Finanzas. Vuelve a intentarlo.");
+  error.status=response.status===409?409:503;throw error;
+ }
  return result;
 }
 async function getOrder(id,customerId,table=TAB){
@@ -149,6 +158,7 @@ function b64(bytes){
  return btoa(out);
 }
 async function createPdf(order,demo=false){
+ const cancelled=orderStatus(order)==="cancelled";
  const doc=await PDFDocument.create();
  const font=await doc.embedFont(StandardFonts.Helvetica);
  const bold=await doc.embedFont(StandardFonts.HelveticaBold);
@@ -175,7 +185,7 @@ async function createPdf(order,demo=false){
   txt("(787) 629 - 9715",38,y-40,8);
   if(logo)page.drawImage(logo,{x:275,y:y-22,width:62,height:62});
   page.drawRectangle({x:388,y:y+1,width:5,height:19,color:gold});
-  txt(demo?"ORDEN DE PRUEBA":"ORDEN DE PEDIDO",400,y+5,14,true);
+  txt(demo?"ORDEN DE PRUEBA":cancelled?"ORDEN CANCELADA":"ORDEN DE PEDIDO",400,y+5,14,true);
   txt(demo?"Demostracion del portal de Lewar":"Basada en formato AR Invoice de Lewar",390,y-17,8,false,gray);
   txt(demo?"Uso exclusivo para demostracion":"No es una factura contabilizada",390,y-30,8,false,gray);
   line(38,y-55,574,y-55,blue,.75,[2,3]);y-=76;
@@ -253,7 +263,7 @@ async function createPdf(order,demo=false){
  for(let pos=0;pos<note.length&&pos<450;pos+=93){nextIf(18);txt(note.slice(pos,pos+93),40,y,8);y-=14;}
  for(const pg of pages){
   pg.drawRectangle({x:38,y:43,width:536,height:38,color:light});
-  pg.drawText(demo?"SIMULACION - Orden de prueba para demostrar el portal.":"ORDEN RECIBIDA - Pendiente de validacion, inventario y conversion posterior a AR Invoice.",{x:44,y:61,size:7,font:bold,color:ink});
+  pg.drawText(demo?"SIMULACION - Orden de prueba para demostrar el portal.":cancelled?"ORDEN CANCELADA - Sin autorizacion para despacho ni facturacion.":"ORDEN RECIBIDA - Pendiente de validacion, inventario y conversion posterior a AR Invoice.",{x:44,y:61,size:7,font:bold,color:ink});
   pg.drawText(demo?"Uso demostrativo. Sin despacho ni facturacion.":"No sustituye la factura AR ni constituye prueba de pago.",{x:44,y:49,size:7,font,color:gray});
   pg.drawText("Ref. "+ref,{x:460,y:31,size:8,font:bold,color:ink});
  }
@@ -358,7 +368,7 @@ Deno.serve(async req=>{
    if(!bootstrap)return err("Debes iniciar sesion con tu PIN autorizado.",401,origin);
    const staff=await orderingStaff(bootstrap);
    return json({ok:true,actorType:bootstrap.actor?.type,
-    canCreateForCustomers:!!staff,
+    canCreateForCustomers:!!staff,canCancelOwnOrders:staff?.username==="ksola"&&staff.role==="admin",
     staff:staff?{id:staff.id,name:staff.display_name}:null,
     customers:staff?orderCustomers(bootstrap).map(c=>({id:c.id,name:c.name,clientCode:c.clientCode||""})):[]
    },200,origin);
@@ -373,7 +383,7 @@ Deno.serve(async req=>{
      customerName:row.customer_name,customerCode:row.customer_code||"",
      totalCents:row.totals.total_cents,createdAt:row.created_at,
      emailStatus:row.email_status,clientEmailStatus:row.client_email_status,
-     agingSyncStatus:row.aging_sync_status,hasClientEmail:!!row.customer_email
+     agingSyncStatus:row.aging_sync_status,hasClientEmail:!!row.customer_email,status:orderStatus(row)
     }))},200,origin);
    }
    if(typeof body.orderId!=="string"||!/^[a-f0-9-]{36}$/i.test(body.orderId))
@@ -386,17 +396,39 @@ Deno.serve(async req=>{
   const demo=customer.client_code===DEMO_CUSTOMER_CODE&&customer.name===DEMO_CUSTOMER_NAME;
   const table=demo?DEMO_TAB:TAB;
   if(body.action==="list"){
-   const select=demo?"id,created_at,totals":"id,created_at,totals,email_status";
+   const select=demo?"id,created_at,totals":"id,created_at,totals,email_status,aging_sync_status";
    const rows=await api(query(table,{customer_id:"eq."+customer.id,select,order:"created_at.desc",limit:"100"}));
    return json({ok:true,orders:rows.map(r=>({
     id:r.id,reference:orderReference(r.id,demo),createdAt:r.created_at,
-    totalCents:r.totals.total_cents,emailStatus:demo?"demo":r.email_status
+    totalCents:r.totals.total_cents,emailStatus:demo?"demo":r.email_status,
+    status:orderStatus(r),canCancel:!demo&&canCancelOrder(r,customer),
+    cancelledAt:r.totals.cancelled_at||null,agingSyncStatus:r.aging_sync_status||null
    }))},200,origin);
   }
   if(body.action==="pdf"){
    if(typeof body.orderId!=="string"||!/^[0-9a-f-]{36}$/i.test(body.orderId))return err("Referencia no valida.",400,origin);
    const row=await getOrder(body.orderId,customer.id,table);
    return row?await pdfAnswer(row,origin,demo):err("Orden no encontrada.",404,origin);
+  }
+  if(body.action==="cancel"){
+   const staff=customer.orderingStaff;
+   if(demo||staff?.username!=="ksola"||staff.role!=="admin")return err("No tienes permiso para cancelar esta orden.",403,origin);
+   if(typeof body.orderId!=="string"||!/^[0-9a-f-]{36}$/i.test(body.orderId))return err("Referencia no valida.",400,origin);
+   const row=await getOrder(body.orderId,customer.id,table);
+   if(!row)return err("Orden no encontrada.",404,origin);
+   if(row.totals.created_by_staff?.id!==staff.id)return err("Solo puedes cancelar las ordenes que preparaste con tu cuenta.",403,origin);
+   if(orderStatus(row)==="cancelled")return json({ok:true,cancelled:true,alreadyCancelled:true,id:row.id,status:"cancelled"},200,origin);
+   const cancelled={...row,totals:{...row.totals,order_status:"cancelled",cancelled_at:new Date().toISOString(),
+    cancelled_by_staff:{id:staff.id,username:staff.username,name:staff.display_name}}};
+   try{await syncAging(cancelled,"cancel");}catch(error){return err(error.message,error.status||503,origin);}
+   // Compare the original totals so concurrent changes cannot be overwritten.
+   const rows=await api(query(TAB,{id:"eq."+row.id,customer_id:"eq."+customer.id,totals:"eq."+JSON.stringify(row.totals)}),
+    "PATCH",{totals:cancelled.totals},"return=representation");
+   if(!rows?.length){
+    const latest=await getOrder(row.id,customer.id,table);
+    if(orderStatus(latest)!=="cancelled")return err("La orden cambio mientras se cancelaba. Actualiza y vuelve a intentarlo.",409,origin);
+   }
+   return json({ok:true,cancelled:true,id:row.id,reference:orderReference(row.id),status:"cancelled",cancelledAt:cancelled.totals.cancelled_at},200,origin);
   }
   if(body.action!=="create")return err("Accion no valida.",400,origin);
   const requestKey=body.requestKey;
