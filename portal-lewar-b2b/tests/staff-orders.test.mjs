@@ -107,7 +107,7 @@ function setup(reply=()=>Promise.resolve(structuredClone(staffContext)),options=
     cart:{},orders:[],ALL_PRODUCTS:[{sku:'NTW4519JW'},{sku:'WEDTEST'}],currentKey:options.currentKey??'connected',lewarOrderSending:false,
     lewarOrderSession:()=>({sessionToken}),lewarOrderApi:async(action,payload)=>{
       if(action==='list')return options.list?options.list():{orders:[]};
-      if(action==='cancel'){cancellations.push(payload);return options.cancel?options.cancel(payload):{cancelled:true};}
+      if(action==='cancel'||action==='staffCancel'){cancellations.push({...payload,action});return options.cancel?options.cancel(payload):{cancelled:true};}
       if(action==='detail'||action==='staffDetail')return options.detail(payload);
       if(action==='edit'||action==='staffEdit'){requests.push({...payload,action});return options.edit(payload);}
       if(action==='create'){requests.push(payload);return {saved:true,id:'saved-order',reference:'LG-TEST',totalCents:44600,emailStatus:'sent',agingSyncStatus:'synced'};}
@@ -117,7 +117,7 @@ function setup(reply=()=>Promise.resolve(structuredClone(staffContext)),options=
     crypto:{randomUUID:()=> '55555555-5555-4555-8555-555555555555'},CLIENTS:{connected:{name:'Personal Lewar'}},
     calculateOrderTotals:()=>({subtotal:400,discount:0,ivu:46,total:446}),money:amount=>'$'+amount,unitPriceFor:()=>400,
     esc:value=>String(value),statusClass:status=>status==='Cancelada'?'cancelled':'ok',
-    confirm:message=>{confirmations.push(message);return true;},showView(view){navigations.push(view);showView(view)},
+    confirm:message=>{confirmations.push(message);return options.confirm?options.confirm(message):true;},showView(view){navigations.push(view);showView(view)},
     updateCartBubble(){},renderCart(){},renderOrders(){},refreshServerOrders(){},alert:message=>alerts.push(message)});
   context.window=context;
   vm.runInContext(source,context);
@@ -285,6 +285,45 @@ test('master editing uses the server permission and blocks unauthorized customer
  await assert.rejects(app.api.editFromMaster('own-order','unknown'),/no tiene permiso/);
  const client=setup(async()=>({actorType:'client',canCreateForCustomers:false}));await client.api.ensure();
  await assert.rejects(client.api.editFromMaster('own-order','one'),/no tiene permiso/);
+});
+
+test('master cancellation confirms the exact order, preserves the cart and refreshes its status',async()=>{
+ const detail={...editableFixture(),managementOverride:true,editDeadline:null,revision:3};let refreshed=0;
+ const app=setup(undefined,{view:'master',detail:async()=>({order:detail})});
+ app.context.LewarMaster={refreshOrders:async()=>{refreshed++}};
+ await app.api.ensure();app.choose('two');app.context.cart={NTW4519JW:5};
+ await app.api.editFromMaster('own-order','one');await app.api.cancelFromMaster('own-order','one');
+ assert.equal(app.cancellations.length,1);const request=app.cancellations[0];
+ assert.equal(request.action,'staffCancel');assert.equal(request.customerId,'one');assert.equal(request.orderId,'own-order');
+ assert.equal(request.expectedRevision,3);assert.match(app.confirmations[0],/LG-OWN.*Cliente Uno/);
+ assert.equal(app.context.cart.NTW4519JW,5);assert.equal(app.api.customerName(),'Cliente Dos');
+ assert.equal(app.nodes.get('orderEditPanel').hidden,true);assert.equal(refreshed,1);
+ assert.match(app.nodes.get('masterOrdersStatus').textContent,/LG-OWN cancelada/);
+ assert.equal(app.storage.has('session:lewar-master-cancel:own-order'),false);
+});
+
+test('dismissing cancellation and blocked orders never submit a cancellation',async()=>{
+ const detail={...editableFixture(),managementOverride:true,editDeadline:null};
+ const app=setup(undefined,{view:'master',detail:async()=>({order:detail}),confirm:()=>false});
+ await app.api.ensure();await app.api.cancelFromMaster('own-order','one');assert.equal(app.cancellations.length,0);
+ const blocked=setup(undefined,{view:'master',detail:async()=>({order:{...detail,canCancel:false,status:'invoiced'}})});
+ await blocked.api.ensure();await assert.rejects(blocked.api.cancelFromMaster('own-order','one'),/ya no admite cancelación/);
+ assert.equal(blocked.confirmations.length,0);assert.equal(blocked.cancellations.length,0);
+ await assert.rejects(blocked.api.cancelFromMaster('own-order','unknown'),/no tiene permiso/);
+ const client=setup(async()=>({actorType:'client',canCreateForCustomers:false}));await client.api.ensure();
+ await assert.rejects(client.api.cancelFromMaster('own-order','one'),/no tiene permiso/);
+});
+
+test('a failed master cancellation reuses its key and leaves the editor available',async()=>{
+ let fail=true;const detail={...editableFixture(),managementOverride:true,editDeadline:null};
+ const app=setup(undefined,{view:'master',detail:async()=>({order:detail}),cancel:async()=>{if(fail){fail=false;throw Error('Connection interrupted')}return{cancelled:true}}});
+ app.context.LewarMaster={refreshOrders:async()=>{}};
+ await app.api.ensure();await app.api.editFromMaster('own-order','one');
+ await assert.rejects(app.api.cancelFromMaster('own-order','one'),/Connection interrupted/);
+ assert.equal(app.nodes.get('orderEditPanel').hidden,false);assert.equal(app.nodes.get('orderEditSave').disabled,false);
+ await app.api.cancelFromMaster('own-order','one');
+ assert.equal(app.cancellations[0].changeKey,app.cancellations[1].changeKey);
+ assert.equal(app.nodes.get('orderEditPanel').hidden,true);
 });
 
 test('the master editor supports Emmanuel on older pending orders without a countdown',async()=>{

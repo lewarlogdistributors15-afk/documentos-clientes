@@ -336,6 +336,33 @@
       throw Error('Tu cuenta no tiene permiso para editar esta orden.');
     return openEditor(id,customerId);
   };
+  window.LewarStaffOrders.cancelFromMaster=async(id,customerId)=>{
+    if(busy||lewarOrderSending||currentKey!=='connected')return;
+    const state=await ensure();
+    if(!state.canManageOrders||!state.customers?.some(customer=>customer.id===customerId))
+      throw Error('Tu cuenta no tiene permiso para cancelar esta orden.');
+    const version=revision;busy=true;update();
+    try{
+      const detail=await originalApi('staffDetail',{orderId:id,customerId});
+      if(version!==revision||currentKey!=='connected')return;
+      const order=detail.order;
+      if(!order?.canCancel)throw Error('Esta orden ya no admite cancelación. Actualiza el listado; las órdenes facturadas no se pueden cancelar.');
+      if(!confirm('¿Cancelar la orden '+order.reference+' para '+order.customerName+'?\n\nSe conservará en el historial como cancelada y no podrá editarse ni facturarse.'))return;
+      const storageKey='lewar-master-cancel:'+id;
+      let changeKey=sessionStorage.getItem(storageKey);
+      if(!changeKey){changeKey=crypto.randomUUID();sessionStorage.setItem(storageKey,changeKey);}
+      const result=await originalApi('staffCancel',{orderId:id,customerId,expectedRevision:order.revision,changeKey});
+      if(version!==revision||currentKey!=='connected')return;
+      if(!result.cancelled)throw Error('No se pudo confirmar la cancelación. Reintenta la misma solicitud.');
+      sessionStorage.removeItem(storageKey);
+      if(editing?.id===id)closeEditor();
+      const listed=orders.find(item=>item.serverId===id);
+      if(listed){listed.status='Cancelada';listed.canCancel=false;listed.canEdit=false;}
+      await window.LewarMaster?.refreshOrders?.();
+      node('masterOrdersStatus').textContent='Orden '+order.reference+' cancelada. Se conserva en el historial.';
+      return true;
+    }finally{if(version===revision){busy=false;update();window.renderOrders();}}
+  };
   window.LewarStaffOrders.saveEdit=saveEdit;
   window.LewarStaffOrders.setQuantity=(sku,value)=>{
     if(!editing||busy)return;const line=editing.lines.find(item=>item.sku===sku);if(line){line.quantity=Number(value);editing.managementOverride?renderEditTotals():renderEditLines();}

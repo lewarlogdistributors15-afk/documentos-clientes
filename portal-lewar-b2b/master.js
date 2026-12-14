@@ -588,12 +588,15 @@
           const expired=!item.managementOverride&&Number.isFinite(Date.parse(item.editDeadline))&&Date.parse(item.editDeadline)<=Date.parse(payload.serverTime||new Date().toISOString());
           const editTitle=item.status==='invoiced'?'La orden ya está facturada.':item.status==='cancelled'?'Orden cancelada.':
             expired?'Plazo de 15 minutos finalizado. Llama al 787-690-9715.':item.managementOverride?'Editar orden pendiente desde administración.':'Edición disponible para Emmanuel y Karla desde el Panel maestro.';
+          const cancelTitle=item.status==='invoiced'?'La orden ya está facturada.':item.status==='cancelled'?'Orden cancelada.':
+            item.canCancel?'Cancelar orden pendiente desde administración.':'Cancelación disponible para Emmanuel y Karla desde el Panel maestro.';
           return '<tr><td><b>'+safe(item.reference)+'</b></td>'+
             '<td>'+safe(item.customerName)+(item.customerCode?' <small>'+safe(item.customerCode)+'</small>':'')+'</td>'+
             '<td>'+safe(date)+'</td><td><b>'+orderMoney(item.totalCents)+'</b></td>'+
             '<td>'+safe(aging)+'</td><td>'+safe(email+customer)+'</td>'+
             '<td><div class="orderDocumentActions"><button class="pdfBtn" type="button" data-order-action="pdf" data-order-id="'+safe(item.id)+'">Ver PDF</button>'+
-            '<button class="editOrderBtn masterOrderEditBtn" type="button" data-order-action="edit" data-order-id="'+safe(item.id)+'" data-customer-id="'+safe(item.customerId||'')+'" aria-controls="orderEditPanel" title="'+safe(editTitle)+'"'+(item.canEdit&&!expired?'':' disabled')+'>Editar orden</button></div></td></tr>';
+            '<button class="editOrderBtn masterOrderEditBtn" type="button" data-order-action="edit" data-order-id="'+safe(item.id)+'" data-customer-id="'+safe(item.customerId||'')+'" aria-controls="orderEditPanel" title="'+safe(editTitle)+'"'+(item.canEdit&&!expired?'':' disabled')+'>Editar orden</button>'+
+            '<button class="cancelOrderBtn masterOrderCancelBtn" type="button" data-order-action="cancel" data-order-id="'+safe(item.id)+'" data-customer-id="'+safe(item.customerId||'')+'" title="'+safe(cancelTitle)+'"'+(item.canCancel&&!expired?'':' disabled')+'>Cancelar orden</button></div></td></tr>';
         }).join('')+'</tbody></table>':
         '<p class="lead">Aún no se han recibido solicitudes reales desde el Portal General.</p>';
     }catch(error){orderStatusLine('No fue posible consultar las órdenes: '+error.message,true);}
@@ -608,11 +611,14 @@
       if(button.dataset.orderAction==='edit'){
         if(!window.LewarStaffOrders?.editFromMaster)throw Error('Actualiza la página para cargar el editor de órdenes.');
         await window.LewarStaffOrders.editFromMaster(button.dataset.orderId,button.dataset.customerId);
+      }else if(button.dataset.orderAction==='cancel'){
+        if(!window.LewarStaffOrders?.cancelFromMaster)throw Error('Actualiza la página para cargar la cancelación de órdenes.');
+        await window.LewarStaffOrders.cancelFromMaster(button.dataset.orderId,button.dataset.customerId);
       }else{
         const result=await window.lewarOrderApi('staffPdf',{orderId:button.dataset.orderId});
         window.lewarDownloadB64PDF(result.pdfBase64,result.reference+'.pdf');
       }
-    }catch(error){orderStatusLine((button.dataset.orderAction==='edit'?'No se pudo editar la orden: ':'No se pudo descargar el PDF: ')+error.message,true);}
+    }catch(error){orderStatusLine((button.dataset.orderAction==='edit'?'No se pudo editar la orden: ':button.dataset.orderAction==='cancel'?'No se pudo cancelar la orden: ':'No se pudo descargar el PDF: ')+error.message,true);}
     finally{button.disabled=false;}
   });
   function orderPermissions(){

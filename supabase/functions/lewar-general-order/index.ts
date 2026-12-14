@@ -99,6 +99,7 @@ function canEditOrder(order,customer){
 }
 function canCancelOrder(order,customer){
  const staff=customer?.orderingStaff;
+ if(customer?.managementOverride===true&&staff?.canManageOrders===true)return orderStatus(order)!=="cancelled";
  return staff?.username==="ksola"&&staff.role==="admin"&&
   order?.totals?.created_by_staff?.id===staff.id&&withinEditWindow(order)&&orderStatus(order)!=="cancelled";
 }
@@ -444,6 +445,7 @@ Deno.serve(async req=>{
      agingSyncStatus:row.aging_sync_status,hasClientEmail:!!row.customer_email,status:states.get(row.id)?.status||orderStatus(row),
      managementOverride:staff.canManageOrders===true,
      canEdit:staff.canManageOrders===true&&orderStatus(row)!=="cancelled"&&pipelineEditable(states.get(row.id)),
+     canCancel:staff.canManageOrders===true&&orderStatus(row)!=="cancelled"&&pipelineEditable(states.get(row.id)),
      editDeadline:staff.canManageOrders?null:editDeadline(row)
     }))},200,origin);
    }
@@ -452,9 +454,9 @@ Deno.serve(async req=>{
    const rows=await api(query(TAB,{id:"eq."+body.orderId,select:"*",limit:"1"}));
    return rows?.[0]?await pdfAnswer(rows[0],origin):err("Orden no encontrada.",404,origin);
   }
-  const managementAction=body.action==="staffDetail"||body.action==="staffEdit";
+  const managementAction=["staffDetail","staffEdit","staffCancel"].includes(body.action);
   const manager=managementAction?await staffFor(body):null;
-  if(managementAction&&!manager?.canManageOrders)return err("Tu cuenta no tiene permiso para editar desde administracion.",403,origin);
+  if(managementAction&&!manager?.canManageOrders)return err("Tu cuenta no tiene permiso para gestionar ordenes desde administracion.",403,origin);
   const customer=await authorized(body,manager);
   if(!customer)return err("Debes iniciar sesion como cliente autorizado.",401,origin);
   const demo=customer.client_code===DEMO_CUSTOMER_CODE&&customer.name===DEMO_CUSTOMER_NAME;
@@ -482,11 +484,11 @@ Deno.serve(async req=>{
    if(!row)return err("Orden no encontrada.",404,origin);
    if(body.action==="detail"||body.action==="staffDetail"){
     const order=editableOrder(row,customer);
-    if(managementAction){const state=(await orderPipelineStates([row.id])).get(row.id);if(!pipelineEditable(state)){order.canEdit=false;order.status=state.status;}}
+    if(managementAction){const state=(await orderPipelineStates([row.id])).get(row.id);if(!pipelineEditable(state)){order.canEdit=false;order.canCancel=false;order.status=state.status;}}
     return json({ok:true,serverTime:new Date().toISOString(),order},200,origin);
    }
-   const cancelling=body.action==="cancel";
-   if(demo||(cancelling&&(staff?.username!=="ksola"||staff.role!=="admin"))||!canEditIdentity(row,customer))
+   const cancelling=body.action==="cancel"||body.action==="staffCancel";
+   if(demo||(cancelling&&!customer.managementOverride&&(staff?.username!=="ksola"||staff.role!=="admin"))||!canEditIdentity(row,customer))
     return err("Solo puedes cambiar las ordenes autorizadas de tu cuenta.",403,origin);
    if(cancelling&&orderStatus(row)==="cancelled")return json({ok:true,cancelled:true,alreadyCancelled:true,id:row.id,status:"cancelled"},200,origin);
    if(orderStatus(row)==="cancelled")return err("Esta orden esta cancelada.",409,origin);
@@ -494,7 +496,7 @@ Deno.serve(async req=>{
    if(typeof changeKey!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(changeKey))
     return err("El cambio necesita una referencia valida.",400,origin);
    if(!cancelling&&row.totals.last_change_key===changeKey)return json({ok:true,saved:true,alreadyUpdated:true,order:editableOrder(row,customer)},200,origin);
-   const expectedRevision=cancelling?orderRevision(row):body.expectedRevision;
+   const expectedRevision=cancelling&&!managementAction?orderRevision(row):body.expectedRevision;
    if(!Number.isSafeInteger(expectedRevision)||expectedRevision!==orderRevision(row))return err("La orden cambio. Actualiza el historial antes de editarla.",409,origin);
    let changed;
    if(!customer.managementOverride&&!withinEditWindow(row)){
@@ -508,7 +510,8 @@ Deno.serve(async req=>{
     const stamp=new Date().toISOString();
     if(cancelling){
      changed={...row,totals:{...row.totals,order_status:"cancelled",cancelled_at:stamp,
-      cancelled_by_staff:{id:staff.id,username:staff.username,name:staff.display_name}}};
+      cancelled_by_staff:{id:staff.id,username:staff.username,name:staff.display_name,
+       ...(customer.managementOverride?{type:"staff",scope:"administration"}:{})}}};
     }else{
      let computed;try{computed=await computeLines(body,customer.managementOverride===true,row)}catch(error){return err(error.message||"Revisa los modelos y cantidades.",422,origin);}
      changed={...row,lines:computed.lines,note:String(body.note||"").trim().slice(0,800),
@@ -518,7 +521,7 @@ Deno.serve(async req=>{
     changed.totals={...changed.totals,order_revision:expectedRevision+1,last_change_key:changeKey};
     try{
      const accepted=await syncAging(changed,cancelling?"cancel":"update",{expectedRevision,changeKey,
-      ...(customer.managementOverride?{managementActor:{id:staff.id,username:staff.username,role:staff.role,scope:"master_order_edit"}}:{})});
+      ...(customer.managementOverride?{managementActor:{id:staff.id,username:staff.username,role:staff.role,scope:cancelling?"master_order_cancel":"master_order_edit"}}:{})});
      if(!accepted.order)return err("No se pudo confirmar el cambio. Reintenta la misma solicitud.",503,origin);
      changed={...changed,lines:accepted.order.lines,totals:accepted.order.totals,note:accepted.order.note};
     }catch(error){return err(error.message,error.status||503,origin);}

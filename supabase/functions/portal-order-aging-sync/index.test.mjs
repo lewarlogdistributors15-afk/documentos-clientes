@@ -130,3 +130,31 @@ test('finance rejects a tax rate or tax amount inconsistent with the subtotal',a
  const body=envelope();body.totals.ivu_percent=10.5;
  const app=setup();assert.equal((await app.request('update',body)).status,422);assert.equal(app.writes.length,0);
 });
+
+for(const username of ['etorres','ksola']){
+ test(username+' can cancel an older pending order with verified master cancellation scope',async()=>{
+  const body=envelope();body.createdAt='2026-11-13T15:00:00Z';
+  body.totals.created_by_staff={id:customerId,username:'another-author'};
+  body.totals.cancelled_by_staff={id:author.id,username,type:'staff',scope:'administration'};
+  body.managementActor={id:author.id,username,role:'admin',scope:'master_order_cancel'};
+  const app=setup(),result=await app.request('cancel',body);
+  assert.equal(result.status,200);assert.equal(result.body.cancelled,true);assert.equal(app.row.status,'cancelled');
+  assert.equal(app.row.source_totals.cancelled_by_staff.username,username);assert.equal(app.row.total_cents,44600);
+  assert.equal((await app.request('cancel',body)).body.alreadyUpdated,true);assert.equal(app.writes.length,1);
+  for(const options of [{status:'invoiced',invoice:'AR-123'},{race:true}]){
+   const blocked=setup(options);assert.equal((await blocked.request('cancel',body)).status,409);
+   assert.equal(blocked.row.status,'invoiced');
+  }
+ });
+}
+
+test('cancellation scope does not allow impersonation or bypass the ingest key',async()=>{
+ const body=envelope();body.createdAt='2026-11-13T15:00:00Z';
+ body.totals.cancelled_by_staff={id:author.id,username:'etorres',type:'staff',scope:'administration'};
+ body.managementActor={id:author.id,username:'etorres',role:'admin',scope:'master_order_cancel'};
+ const forbidden=setup();assert.equal((await forbidden.request('cancel',body,'b'.repeat(64))).status,403);assert.equal(forbidden.writes.length,0);
+ for(const manager of [{...body.managementActor,scope:'master_order_edit'},{...body.managementActor,role:'seller'},
+  {...body.managementActor,username:'ldonate'},{...body.managementActor,id:customerId}]){
+  const app=setup();assert.equal((await app.request('cancel',{...body,managementActor:manager})).status,410);assert.equal(app.writes.length,0);
+ }
+});

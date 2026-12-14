@@ -403,3 +403,37 @@ test('PDF lines, tax details and summary display the approved prices and selecte
  assert.equal(texts.includes('11.500'),false);
 });
 
+for(const [username,ownerId] of [['ksola',null],['etorres',staffId]]){
+ test(username+' can cancel old pending orders from master with canonical identity and an audit trail',async()=>{
+  const order=ownedOrder();order.created_at='2026-11-13T15:00:00Z';order.totals.created_by_staff.id=bob;
+  const app=setup({username,ownerId,order});
+  assert.equal((await app.request({action:'staffList'})).body.orders[0].canCancel,true);
+  assert.equal((await app.request({action:'staffDetail',orderId,customerId:alice})).body.order.canCancel,true);
+  const request={action:'staffCancel',orderId,customerId:alice,expectedRevision:0,cancelled_by_staff:{id:bob,username:'forged'}};
+  const result=await app.request(request);assert.equal(result.status,200);assert.equal(result.body.cancelled,true);
+  assert.equal(app.order.totals.order_status,'cancelled');assert.equal(app.order.totals.cancelled_by_staff.id,staffId);
+  assert.equal(app.order.totals.cancelled_by_staff.username,username);assert.equal(app.order.totals.cancelled_by_staff.scope,'administration');
+  assert.equal(app.order.created_at,order.created_at);assert.equal(app.order.totals.total_cents,order.totals.total_cents);
+  assert.equal(app.order.totals.order_revision,1);assert.equal(app.order.totals.created_by_staff.id,bob);
+  assert.equal(app.syncRequests[0].change.managementActor.scope,'master_order_cancel');
+  assert.equal(app.syncRequests[0].action,'cancel');
+  assert.equal((await app.request(request)).body.alreadyCancelled,true);assert.equal(app.syncRequests.length,1);
+  const list=await app.request({action:'staffList'});assert.equal(list.body.orders[0].canCancel,false);assert.equal(list.body.orders[0].canEdit,false);
+ });
+}
+
+test('master cancellation blocks unauthorized identities, customers, stale revisions and invoiced orders',async()=>{
+ const request={action:'staffCancel',orderId,customerId:alice,expectedRevision:0,managementOverride:true};
+ for(const options of [{actor:'client'},{username:'ldonate',role:'seller'},{username:'vcruz',role:'billing'},{username:'etorres',ownerId:null},{active:false}]){
+  const app=setup({...options,order:ownedOrder()});assert.equal((await app.request(request)).status,403);
+  assert.equal(app.syncRequests.length,0);assert.equal(app.calls.filter(call=>call.method==='PATCH').length,0);
+ }
+ const foreign=setup({order:ownedOrder()});assert.equal((await foreign.request({...request,customerId:bob})).status,404);
+ const newer=ownedOrder();newer.totals.order_revision=1;const stale=setup({order:newer});
+ assert.equal((await stale.request(request)).status,409);assert.equal(stale.syncRequests.length,0);
+ const invoiced=setup({order:ownedOrder(),financeStatus:'invoiced',financeInvoice:'AR-123',syncFailure:{status:409,message:'Already invoiced'}});
+ assert.equal((await invoiced.request({action:'staffList'})).body.orders[0].canCancel,false);
+ assert.equal((await invoiced.request({action:'staffDetail',orderId,customerId:alice})).body.order.canCancel,false);
+ assert.equal((await invoiced.request(request)).status,409);assert.equal(invoiced.calls.filter(call=>call.method==='PATCH').length,0);
+});
+

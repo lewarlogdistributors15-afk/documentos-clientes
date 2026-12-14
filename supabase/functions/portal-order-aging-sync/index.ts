@@ -89,9 +89,9 @@ Deno.serve(async req=>{
    const replay=row=>row?.source_revision===expected+1&&row.source_change_key===changeKey&&row.source_totals;
    if(replay(current))return answer(current,true);
    const age=Date.now()-Date.parse(payload.source_created_at);
-   const manager=body.managementActor,editor=body.totals.last_edited_by;
+   const manager=body.managementActor,editor=body.action==="cancel"?body.totals.cancelled_by_staff:body.totals.last_edited_by;
    // The ingest key authenticates the portal server; only it supplies this canonical manager identity.
-   const managementOverride=body.action==="update"&&manager?.scope==="master_order_edit"&&manager.role==="admin"&&
+   const managementOverride=(body.action==="update"&&manager?.scope==="master_order_edit"||body.action==="cancel"&&manager?.scope==="master_order_cancel")&&manager.role==="admin"&&
     ["etorres","ksola"].includes(manager.username)&&validUuid(manager.id)&&editor?.type==="staff"&&editor.id===manager.id&&editor.username===manager.username;
    if(body.action==="changeStatus"||age<0||!managementOverride&&age>=15*60*1000)
     return reply({ok:false,error:"Edit window expired. Call 787-690-9715."},410);
@@ -100,7 +100,7 @@ Deno.serve(async req=>{
    if(!current&&expected!==0)return reply({ok:false,error:"Missing previous order revision"},409);
    if(body.action==="cancel"){
     const author=body.totals.created_by_staff,canceller=body.totals.cancelled_by_staff;
-    if(!validUuid(canceller?.id)||canceller.username!=="ksola"||author?.id!==canceller.id||author.username!=="ksola"||
+    if(!validUuid(canceller?.id)||!managementOverride&&(canceller.username!=="ksola"||author?.id!==canceller.id||author.username!=="ksola")||
        !Number.isFinite(Date.parse(body.totals.cancelled_at)))return reply({ok:false,error:"Invalid cancellation author"},403);
    }else{
     const editor=body.totals.last_edited_by,author=body.totals.created_by_staff;
