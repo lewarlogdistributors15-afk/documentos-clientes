@@ -5,6 +5,13 @@
   bar.innerHTML='<h2>Crear orden para un cliente</h2><p id="staffOrderAuthor"></p><div class="staffOrderFields"><label>Buscar cliente<input id="staffOrderSearch" type="search" placeholder="Nombre o código de cliente" autocomplete="off"></label><label>Cliente de la orden<select id="staffOrderCustomer"><option value="">Selecciona un cliente</option></select></label></div><p id="staffOrderSelected" class="staffOrderSelected" role="status" aria-live="polite"></p>';
   const main=document.querySelector('main.content');
   main.insertBefore(bar,document.getElementById('view-home'));
+  const catalog=document.getElementById('view-catalog');
+  const startOrder=document.createElement('button');
+  startOrder.type='button';startOrder.className='staffCatalogOrderButton';startOrder.hidden=true;
+  startOrder.textContent='Crear orden para cliente';
+  startOrder.setAttribute('aria-controls','staffOrderFields');
+  bar.querySelector('.staffOrderFields').id='staffOrderFields';
+  bar.insertBefore(startOrder,bar.querySelector('h2'));
   const officeNotice='Tienes 15 minutos desde el envío de la orden para hacer cambios. Luego, llama a la oficina al <a href="tel:+17876909715">787-690-9715</a>.';
   const manageSection=document.createElement('section');manageSection.id='view-manageOrders';manageSection.className='hidden';
   manageSection.innerHTML='<div class="sectionHead"><h2>Gestionar órdenes</h2><button type="button" class="secondary" onclick="refreshServerOrders()">Actualizar</button></div><p class="orderChangeNotice">'+officeNotice+'</p><div id="orderEditPanel" class="panel orderEditPanel" hidden><h3 id="orderEditTitle"></h3><p id="orderEditClock" role="status" aria-live="polite"></p><div id="orderEditRows"></div><div class="orderEditAdd"><label>Buscar modelo<input id="orderEditSearch" type="search" placeholder="Modelo o descripción"></label><label>Modelo<select id="orderEditModel"></select></label><button id="orderEditAdd" type="button" class="secondary">Añadir modelo</button></div><label class="orderEditNotes">Notas de la orden<textarea id="orderEditNote" maxlength="800"></textarea></label><div id="orderEditTotals" class="orderEditTotals"></div><p class="lead">Al guardar se validarán precios y existencias y se enviará la versión actualizada a Lewar.</p><div class="orderEditButtons"><button type="button" id="orderEditClose" class="secondary">Cerrar edición</button><button type="button" id="orderEditSave" class="primary">Guardar cambios</button></div><p id="orderEditStatus" role="status" aria-live="polite"></p></div><div id="manageOrdersWrap" class="panel"></div>';
@@ -20,6 +27,7 @@
   document.getElementById('view-orders')?.insertBefore(notice,document.getElementById('view-orders').firstChild);
   const select=document.getElementById('staffOrderCustomer');
   const search=document.getElementById('staffOrderSearch');
+  startOrder.addEventListener('click',()=>{if(context?.canCreateForCustomers&&!busy)search.focus();});
   const message=document.getElementById('staffOrderSelected');
   let context=null,selected=null,contextToken='',loading=null,busy=false,revision=0,historyVersion=0,editing=null,serverOffset=0;
   const node=id=>document.getElementById(id);
@@ -36,6 +44,8 @@
   }
   function update(){
     bar.hidden=!context?.canCreateForCustomers;
+    startOrder.hidden=bar.hidden||bar.parentElement!==catalog;
+    startOrder.disabled=busy;
     select.disabled=busy;search.disabled=busy;
     if(!bar.hidden){
       document.getElementById('staffOrderAuthor').textContent='Preparada por: '+context.staff.name+'. Selecciona el cliente antes de añadir productos.';
@@ -106,6 +116,11 @@
   window.showView=function(view,button){
     if(view==='manageOrders'&&!(context?.actorType==='client'||context?.canCancelOwnOrders===true))return;
     originalView(view,button);
+    const destination=view==='catalog'&&catalog?catalog:main;
+    if(bar.parentElement!==destination){
+      destination.insertBefore(bar,destination===main?document.getElementById('view-home'):destination.firstChild);
+    }
+    update();
     if(view==='manageOrders'){window.renderOrders();window.refreshServerOrders();}
   };
   // The custom-domain HTML loads this shared flow too.
